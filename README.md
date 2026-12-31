@@ -2,7 +2,7 @@
 
 Web-App, die Chess.com-Partien auswertet:
 
-- **Coach:** Rating-Verlauf, Winrate, Stärken und Schwächen, Elo-Ziel, Taktiksammlung, Reports zu Blundern, Taktik, Eröffnung, genutzten Vorteilen und Uhr
+- **Coach:** geschätzte Elo, Rating-Verlauf, Winrate, Aktivitätskalender, Taktiksammlung, Reports zu Blundern, Taktik, Eröffnung, Conversion und Uhr
 - **Partie:** Report, Zug-für-Zug-Analyse mit Erklärungen, Insights im Vergleich mit den Gegnern
 - **Training:** Aufgaben aus eigenen Fehlern, dazu ein Spiel zum Lernen der Felder
 - **Elo-Ziel:** Weg zum nächsten Hunderter mit Schwächenanalyse, Tagesaufgaben und Fortschritt
