@@ -145,6 +145,40 @@ function explain(g, d, raw, rp, i, me, note) {
   S.push(['Gewinnchance', `${own ? 'Deine' : 'Die deines Gegners'}: ${ch(d.ww[i])} % vor dem Zug, ${ch(d.ww[i + 1])} % danach.`]);
   return { secs: S, best: bs, hint: best[0] || '', did, isB };
 }
-return { say, idea, plan, line, explain };
+/* Fazit: die drei wichtigsten Punkte einer Partie, jedes Thema nur einmal, das Teuerste zuerst.
+   t = was tun, x = was in dieser Partie passiert ist, i = passender Zug */
+function three(g, d, raw, rp, M) {
+  const k = M.w ? 0 : 1, me = M.w ? 'w' : 'b', by = new Map(), wv = i => Math.round(M.w ? d.ww[i] : 100 - d.ww[i]), ci = C.clockInfo(g, M.w), no = i => C.no(i) + de(g.san[i]), best = i => de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
+  const add = (key, w, t, x, i) => { const e = by.get(key); if (!e) by.set(key, { key, w, top: w, n: 1, t, x, i }); else { e.w += w; e.n++; if (w > e.top) Object.assign(e, { top: w, t, x, i }); } };
+  d.loss.forEach((l, i) => {
+    if (i % 2 !== k || l <= .05 || d.cls[i] === 'book' || !raw.p[i] || raw.p[i].split(' ')[0] === rp.mv[i].lan) return;
+    const his = d.tac.find(t => t.i === i + 1 && t.c !== me), my = d.tac.find(t => t.i === i && t.c === me && !t.found), b = best(i), pv = raw.p[i].split(' '), id = idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i])[0] || '', end = ` Besser war ${b}${/^Ein ruhiger|zurück\.$/.test(id) || !id ? '.' : ': ' + id}`, hit = !!board(rp.fens[i])[sq(pv[0].slice(2, 4))], re = raw.p[i + 1] ? C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '' : '', cost = `Deine Gewinnchance fiel von ${wv(i)} auf ${wv(i + 1)} %.`;
+    if (his) { const nm_ = C.info(his)[0]; add(his.mate ? 'matt' : 'zu' + his.m, l, his.mate ? 'Achte auf Mattdrohungen gegen deinen König.' : his.m === 'hanging' ? 'Lass keine Figur ungedeckt stehen.' : his.m === 'combo' ? 'Prüfe vor deinem Zug die Schachs und Schlagzüge deines Gegners.' : `Achte auf dieses Motiv deines Gegners: ${nm_}.`, `Nach ${no(i)} ${his.mate ? `gab es ein Matt in ${his.mate}` : 'hast du Material verloren'}, es beginnt mit ${de(his.san)}.${end}`, i); }
+    else if (my) add(my.mate ? 'mattwin' : 'takt', l, my.mate ? 'Rechne jedes Schach zu Ende, wenn der gegnerische König offen steht.' : 'Suche bei jedem Zug zuerst nach Schachs, Schlagzügen und Drohungen.', my.mate ? `Statt ${no(i)} hattest du mit ${de(my.san)} ein Matt in ${my.mate}.` : `Statt ${no(i)} gewann ${de(my.san)} ${mat(my.gain)}${my.m === 'combo' ? '' : ` (${C.info(my)[0]})`}.`, i);
+    else if (d.ph[i] === 'o') add('ero', l, 'Spiele die Eröffnung genauer: Figuren ins Spiel bringen, Zentrum halten.', `${no(i)} hat dich zurückgeworfen. ${cost}${end}`, i);
+    else if (d.ph[i] === 'e') add('end', l, 'Rechne im Endspiel genauer und nutze König und Freibauern aktiv.', `${no(i)} war der teuerste Endspielzug. ${cost}${end}`, i);
+    else if (/[x+]/.test(re)) add('mid', l, 'Frage dich vor jedem Zug, was dein Gegner danach vorhat.', `Nach ${no(i)} ist ${de(re)} stark. ${cost}${end}`, i);
+    else if (hit) add('schlag', l, 'Prüfe zuerst, ob du etwas schlagen oder abtauschen kannst.', `Statt ${no(i)} war ${b} möglich. ${cost}${end.replace(/^ Besser war [^:]*(: |\.$)/, ' ')}`.trim(), i);
+    else add('plan', l, 'Überlege dir in ruhigen Stellungen erst einen Plan, bevor du ziehst.', `${no(i)} hat dich zurückgeworfen. ${cost}${end}`, i);
+  });
+  if (M.score < 1 && d.adv[k] != null) add('conv', .45, 'Bring Gewinnstellungen sicher nach Hause: Drohungen stoppen, dann Figuren tauschen.', `Ab Zug ${(d.adv[k] >> 1) + 1} standest du klar auf Gewinn, am Ende wurde es ${M.score ? 'nur ein Remis' : 'eine Niederlage'}.`, Math.min(d.adv[k], g.san.length) - 1);
+  if (ci) {
+    const low = ci.left.filter(x => x < .1).length; if (g.how === 'time' && !M.score) add('uhr', .6, 'Teile dir die Zeit besser ein.', 'Du hast auf Zeit verloren. Spiele die ersten zehn Züge zügiger und heb dir Zeit für später auf.', null); else if (low >= 3) add('uhr', .2, 'Teile dir die Zeit besser ein.', `Bei ${low} Zügen hattest du weniger als 10 % deiner Zeit übrig.`, null);
+  }
+  /* Eröffnungsregeln, am Brett geprüft */
+  const at_ = Math.min(rp.fens.length - 1, 24), b = board(rp.fens[at_]), own = rp.mv.map((m, i) => [m, i]).filter(([m]) => m.color === me), cast = own.find(([m]) => /^O-O/.test(m.san)), noQ = all(i => b[i] && b[i].t === 'q').length < 2;
+  if (at_ >= 24) {
+    const hs = (me === 'w' ? [[1, 'n'], [6, 'n'], [2, 'b'], [5, 'b']] : [[57, 'n'], [62, 'n'], [58, 'b'], [61, 'b']]).filter(([q, t]) => b[q] && b[q].c === me && b[q].t === t && !own.some(([m, i]) => i < 24 && m.from === nm(q))).map(x => x[0]);
+    if (hs.length >= 2) add('entw', .06 + hs.length * .02, 'Bring in den ersten zwölf Zügen alle Leichtfiguren ins Spiel.', `Nach Zug 12 ${`standen ${und(hs.map(q => (b[q].t === 'n' ? 'der Springer auf ' : 'der Läufer auf ') + nm(q)))}`} noch auf dem Startfeld.`, Math.min(23, g.san.length - 1));
+    if (!noQ && (!cast || cast[1] >= 28)) add('roch', .1, 'Rochiere früher, am besten bis Zug 10.', cast ? `Du hast erst im ${(cast[1] >> 1) + 1}. Zug rochiert.` : 'Du hast in dieser Partie nicht rochiert, obwohl die Damen noch auf dem Brett waren.', cast ? cast[1] : 23);
+  }
+  const out = [...by.values()].sort((x, y) => y.w - x.w).slice(0, 3); out.forEach(e => { if (e.n > 1 && e.i != null) e.x += ` So etwas kam in der Partie ${e.n}-mal vor.`; });
+  /* Saubere Partie: kleinere Ungenauigkeiten, dann ehrlich als allgemein gekennzeichnete Tipps */
+  const used = new Set(out.map(e => e.i)), small = d.loss.map((l, i) => [l, i]).filter(([l, i]) => i % 2 === k && l > .015 && d.cls[i] !== 'book' && !used.has(i) && raw.p[i]).sort((x, y) => y[0] - x[0]);
+  if (out.length < 3 && small.length) { const i = small[0][1], w = say(idea(rp.fens[i], raw.p[i].split(' ')[0], raw.p[i].split(' '), raw.e[i], rp.mv[i - 1], raw.s[i]), 1); out.push({ key: 'fein', i, t: `Schau dir die Idee von ${best(i)} an.`, x: `${no(i)} war in Ordnung, ${best(i)} aber noch genauer. ${w}` }); }
+  for (const [t, x] of [['Schau vor jedem Zug auf Schachs, Schlagzüge und Drohungen.', 'Mit dieser Gewohnheit bleiben Partien sauber.'], ['Verbessere in ruhigen Stellungen deine schlechteste Figur.', 'So findest du auch ohne Taktik einen guten Plan.'], ['Wiederhole die Eröffnung dieser Partie.', 'Dann sparst du am Anfang Zeit für die schweren Stellungen.']]) if (out.length < 3) out.push({ key: 'allg', i: null, t, x: 'Allgemeiner Tipp: ' + x });
+  return out;
+}
+return { say, three, idea, plan, line, explain };
 })();
 if (typeof module !== 'undefined') module.exports = Why;

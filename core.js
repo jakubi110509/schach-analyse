@@ -340,27 +340,6 @@ function clockInfo(g, w) {
   for (let i = w ? 0 : 1; i < g.clk.length; i += 2) { const c = g.clk[i]; if (c == null) continue; left.push(c / base); used.push(Math.max(0, p - c + inc)); p = c; }
   return left.length ? { base, inc, left, used } : null;
 }
-function explain(g, d, raw, me) {
-  const M = mine(g, me), side = M.w ? 0 : 1, col = M.w ? 'w' : 'b', rp = replay(g), out = [];
-  const bad = d.loss.map((l, i) => [l, i]).filter(([l, i]) => i % 2 === side && l > .1 && d.cls[i] !== 'book').sort((a, b) => b[0] - a[0]).slice(0, 3);
-  for (const [l, i] of bad) {
-    const best = pvSan(rp.fens[i], raw.p[i], 1)[0], my = d.tac.find(t => t.i === i && t.c === col && !t.found), his = d.tac.find(t => t.i === i + 1 && t.c !== col);
-    let s, tip;
-    if (his) { s = his.mate ? `erlaubt ${his.mate === 1 ? 'Matt in einem Zug' : 'Matt in ' + his.mate} (${info(his)[0]}) mit ${deSan(his.san)}.` : his.m === 'combo' ? `verliert Material nach ${deSan(his.san)}.` : `lässt eine Taktik zu: ${info(his)[0]} mit ${deSan(his.san)}.`; tip = info(his)[1]; }
-    else if (my) { s = my.mate ? `übersieht Matt in ${my.mate} (${info(my)[0]}).` : my.m === 'combo' ? 'übersieht einen Materialgewinn.' : `übersieht eine Taktik: ${info(my)[0]}.`; tip = info(my)[1]; }
-    else { const e = d.ph[i]; s = 'verschlechtert deine Stellung deutlich.'; tip = e === 'o' ? 'Entwickle in der Eröffnung zuerst Figuren, sichere den König und kämpfe ums Zentrum.' : e === 'e' ? 'Im Endspiel zählen aktiver König und Freibauern. Rechne die erzwungenen Züge bis zum Ende.' : 'Halte kurz inne und frage dich: Was will mein Gegner nach diesem Zug spielen?'; }
-    out.push({ i, txt: `${no(i)}${deSan(g.san[i])} ${s} Besser war ${deSan(best || '')}.`, tip });
-  }
-  const gen = [], ci = clockInfo(g, M.w), low = ci ? ci.left.filter(x => x < .1).length : 0;
-  if (M.score < 1 && d.adv[side] != null) gen.push(`Du standest ab Zug ${(d.adv[side] >> 1) + 1} klar auf Gewinn, hast aber ${M.score ? 'nur remis gespielt' : 'verloren'}. Tausche mit Vorteil Figuren ab und stoppe zuerst jedes Gegenspiel.`);
-  if (M.score === 0 && g.how === 'time') gen.push('Du hast auf Zeit verloren. Spiele die ersten zehn Züge schneller und halte dir eine Reserve fürs Endspiel.');
-  else if (low >= 3) gen.push(`Du hast ${low} Züge mit weniger als 10 % deiner Bedenkzeit gespielt. Teile dir die Zeit früher ein.`);
-  const op = M.w ? d.op : 100 - d.op;
-  if (op < 35 && d.ww.length > 21) gen.push(`Nach der Eröffnung (${opening(g).fam}) standest du schon schlechter. Wiederhole die ersten zehn Züge dieser Variante.`);
-  const focus = out.length ? out[0].tip : gen[0] || (M.score === 1 ? 'Saubere Partie ohne groben Fehler. Weiter so.' : 'Kein einzelner grober Fehler: Du hast in kleinen Schritten an Boden verloren. Suche bei ruhigen Stellungen deine schlechteste Figur und verbessere sie.');
-  return { focus, moves: out, gen };
-}
-
 /* Kommentar zu einem einzelnen Zug: kurz und ausführlich */
 const PN = { p: ['den Bauern', 'Der Bauer'], n: ['den Springer', 'Der Springer'], b: ['den Läufer', 'Der Läufer'], r: ['den Turm', 'Der Turm'], q: ['die Dame', 'Die Dame'], k: ['den König', 'Der König'] };
 const AKK = { hanging: 'hängendes Material', fork: 'eine Gabel', pin: 'eine Fesselung', skewer: 'einen Spieß', discovered: 'einen Abzugsangriff', double: 'ein Doppelschach', remove: 'das Beseitigen eines Verteidigers', deflect: 'eine Ablenkung', trapped: 'das Fangen einer Figur', promo: 'eine Umwandlung', combo: 'einen Materialgewinn' };
@@ -422,6 +401,6 @@ function openings(list, me, A) {
   }
   return [...m.values()].map(o => ({ ...o, score: (o.win + o.draw / 2) / o.n, ev: avg(o.ev), acc: avg(o.acc) }));
 }
-const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, explain, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt, _b: { board, reach, attackers, see, material, kingOf, tacticAt, motifOf, VAL } };
+const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt, _b: { board, reach, attackers, see, material, kingOf, tacticAt, motifOf, VAL } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
