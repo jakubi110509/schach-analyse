@@ -7,19 +7,22 @@ const parts = t => t.match(/(?:\d+[.…](?= ?(?:O-O|[SLTDK]?[a-h]?[1-8]?x?[a-h][
 /* Rolle der Felder in einem Satz */
 const role = s => /angegriffen|zurückgeworfen/.test(s) && !/deines Gegners/.test(s) ? 'risk' : /Gabel|[Gg]reift|Droh|Druck|drückt|vertreibt|Fesselt|ungedeckt|nicht genug gedeckt|gegnerischen Freibauern/.test(s) ? 'aim' : /[Ss]chützt|[Dd]eckt/.test(s) ? 'safe' : 'key';
 const MOVE = /O-O-O|O-O|[SLTDK][a-h]?[1-8]?x?[a-h][1-8](?:=[SLTD])?[+#]?|[a-h]x[a-h][1-8](?:=[SLTD])?[+#]?|[a-h][1-8](?:=[SLTD])?[+#]?/g, ISMOVE = /(?:mit|ist|war|kam|Besser:|gewann|Statt|Nach|nach|[Ii]dee von|\d[.…]|geht|spielt) $/;
+/* „den Springer nach d4“ meint das Feld, „eine Gabel nach d4“ den Bauernzug */
+const TARGET = /(?:Springer|Läufer|Turm|Dame|Bauern?|König|Figur) nach $/;
 const icon = (t, w) => `<svg class="pi" viewBox="3 3 39 39" aria-hidden="true">${PIECES[(w ? 'w' : 'b') + t]}</svg>`;
 /* who: { 'Sf3': ['w', 'me'] }, sonst gilt def */
 function rich(text, who = {}, def = ['w', 'key']) {
+  let done = '';
   return parts(text).map(s => {
     const r = role(s); let o = '', p = 0;
     for (const m of s.matchAll(MOVE)) {
       const x = m[0], pre = s.slice(0, m.index), next = s[m.index + x.length] || ''; if (/[A-Za-zÄÖÜäöüß0-9]$/.test(pre) || /[A-Za-zäöüß0-9-]/.test(next)) continue;
-      const plain = /^[a-h][1-8]$/.test(x), mv = !plain || ISMOVE.test(pre) && !/ nach $/.test(pre) || who[x] && !/auf $/.test(pre); o += esc(s.slice(p, m.index)); p = m.index + x.length;
+      const plain = /^[a-h][1-8]$/.test(x), mv = !plain || !TARGET.test(pre) && (ISMOVE.test(pre) || !(done + pre).trim()); o += esc(s.slice(p, m.index)); p = m.index + x.length;
       if (!mv) { o += `<span class="fq" style="--q:${COL[r]}">${x}</span>`; continue; }
       const [c, side] = who[x] || def, L = { S: 'N', L: 'B', T: 'R', D: 'Q', K: 'K' }, t = /^O/.test(x) ? 'K' : L[x[0]] || 'P', rest = x === 'O-O' ? 'kurze Rochade' : x === 'O-O-O' ? 'lange Rochade' : (L[x[0]] ? x.slice(1) : x).replace('x', '×');
       o += `<span class="mvq" style="--q:${COL[side]}" aria-label="${esc(x)}">${icon(t, c === 'w')}${esc(rest)}</span>`;
     }
-    return o + esc(s.slice(p));
+    done += s; return o + esc(s.slice(p));
   }).join('');
 }
 /* Markierungen zu einem Text. uci: gezogener Zug, von dessen Zielfeld die Pfeile ausgehen */
