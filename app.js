@@ -493,7 +493,7 @@ function tabInsights(g, d, m) {
 function goPly(i) { S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
 
 /* ---------- Eigene Züge ausprobieren ----------
-   S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, für den Gegner zeigt ein Pfeil den besten Zug */
+   S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, ein Pfeil zeigt immer den besten Zug (grün: eigener, rot: Gegner) */
 const meC = () => M(S.game).w ? 'w' : 'b', turn = n => n.fen.split(' ')[1], vChance = n => { const w = C.wp(n.e); return Math.round((turn(n) === meC() ? w : 1 - w) * 100); };
 function vStart(s) {
   const i = S.ply, a = S.an.get(S.game.id), root = k => ({ fen: RP.fens[k], e: a ? a.raw.e[k] : null, p: a ? a.raw.p[k] || '' : '' }); let n = root(i), q = s;
@@ -505,40 +505,40 @@ function vStart(s) {
 }
 function vTap(s) {
   const V = S.v; if (!V) return vStart(s); const n = V.st[V.k], c = new ChessLib.Chess(n.fen); if (n.over) return;
-  const p = c.get(s); V.tip = false;
+  const p = c.get(s);
   if (p && p.color === c.turn()) V.sel = V.sel === s ? null : s;
   else if (V.sel) { const L = c.moves({ square: V.sel, verbose: true }).filter(m => m.to === s), m = L.find(x => !x.promotion || x.promotion === 'q'); V.sel = null; if (m) return vPlay(V, m.lan); }
   if (!V.sel && V.st.length === 1) S.v = null; render();
 }
 function vPlay(V, uci) {
   const c = new ChessLib.Chess(V.st[V.k].fen), m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  V.st = V.st.slice(0, V.k + 1).concat({ fen: c.fen(), uci: m.lan, san: m.san, color: m.color, m, e: null, p: '', over: c.isCheckmate() ? 'matt' : c.isDraw() ? 'remis' : '' }); V.k++; V.sel = null; V.tip = false; render(); vThink(V);
+  V.st = V.st.slice(0, V.k + 1).concat({ fen: c.fen(), uci: m.lan, san: m.san, color: m.color, m, e: null, p: '', over: c.isCheckmate() ? 'matt' : c.isDraw() ? 'remis' : '' }); V.k++; V.sel = null; render(); vThink(V);
 }
 const vEval = n => n.e != null ? null : n.over ? (n.e = n.over === 'matt' ? -100000 : 0) : n.job = n.job || getPool().then(p => evalPos(p[0], n.fen, 90000)).then(b => { n.e = b[0][0]; n.p = b[0][1].split(' ').slice(0, 8).join(' '); }).finally(() => { n.job = null; });
 async function vThink(V) {
   const n = V.st[V.k]; try { V.err = ''; if (V.k) await vEval(V.st[V.k - 1]); await vEval(n); } catch (e) { V.err = 'Stockfish antwortet gerade nicht. Tippe auf „Zug zurück“ und versuche es noch einmal.'; }
   if (S.v === V && S.view === 'game') render();
 }
-function vBack(V) { V.k = Math.max(0, V.k - 1); V.st.length = V.k + 1; V.sel = null; V.tip = false; V.err = ''; }
+function vBack(V) { V.k = Math.max(0, V.k - 1); V.st.length = V.k + 1; V.sel = null; V.err = ''; }
 /* Güte eines selbst gespielten Zugs nach dem Verlust an Gewinnchance */
 function vGrade(n, b) { if (n.e == null || b.e == null) return null; if (b.p.split(' ')[0] === n.uci) return 'best'; const l = C.wp(b.e) - (1 - C.wp(n.e)); return l <= .02 ? 'excellent' : l <= .05 ? 'good' : l <= .1 ? 'inaccuracy' : l <= .2 ? 'mistake' : 'blunder'; }
 function vView() {
-  const V = S.v, me = meC(), n = V.st[V.k], b = V.st[V.k - 1], c = V.k ? vGrade(n, b) : null, de = q => C.deSan(q), side = k => [k, k === me ? 'me' : 'op'], opp = turn(n) !== me && !n.over, bestOf = q => q.p ? de(C.pvSan(q.fen, q.p, 1)[0] || '') : '', nx = opp ? bestOf(n) : '';
+  const V = S.v, me = meC(), n = V.st[V.k], b = V.st[V.k - 1], c = V.k ? vGrade(n, b) : null, de = q => C.deSan(q), side = k => [k, k === me ? 'me' : 'op'], opp = turn(n) !== me && !n.over, bestOf = q => q.p ? de(C.pvSan(q.fen, q.p, 1)[0] || '') : '', nx = n.over ? '' : bestOf(n);
   const o = { flip: S.flip, theme: theme(), hl: {}, arrows: [] }, who = {}; let h, t;
-  const hint = nx ? ` Bester Zug für den Gegner: ${nx}.` : opp && !V.err ? ' Ich suche den besten Zug für den Gegner …' : ''; if (nx) who[nx] = side(turn(n));
-  if (!V.k) { h = '<h3>Eigene Züge spielen</h3>'; t = (V.sel ? 'Tippe auf ein markiertes Feld.' : 'Tippe eine Figur an und dann ihr Zielfeld.') + (hint || ' Danach ziehst du auch für den Gegner.'); }
+  const hint = nx ? ` ${opp ? 'Bester Zug für den Gegner' : 'Dein bester Zug'}: ${nx}.` : n.over || V.err ? '' : ' Ich suche den besten Zug …'; if (nx) who[nx] = side(turn(n));
+  if (!V.k) { h = '<h3>Eigene Züge spielen</h3>'; t = (V.sel ? 'Tippe auf ein markiertes Feld.' : 'Tippe eine Figur an und dann ihr Zielfeld.') + hint; }
   else {
     const bs = C.BAD.includes(c) ? bestOf(b) : '', mine = n.color === me, p0 = c && vChance(b), p1_ = c && vChance(n); who[de(n.san)] = side(n.color); if (bs) who[bs] = side(n.color);
     h = `<div class="mvh">${c ? Art.seal(c) : ''}<b class="mono">${esc(de(n.san))}</b><span>${c ? C.CLS[c][0] : ''}</span>${n.e == null ? '' : `<em class="mono">${n.over === 'matt' ? 'Matt' : evStr(turn(n) === 'w' ? n.e : -n.e)}</em>`}</div>`;
-    t = V.err || (!c ? 'Ich prüfe den Zug …' : `${p0 === p1_ ? `Deine Gewinnchance bleibt bei ${p1_} %.` : `Deine Gewinnchance: ${p0} → ${p1_} %.`}${bs ? ` Besser war ${bs}.` : ''}${n.over ? '' : opp ? hint : ' Du bist dran.'}`);
+    t = V.err || (!c ? 'Ich prüfe den Zug …' : `${p0 === p1_ ? `Deine Gewinnchance bleibt bei ${p1_} %.` : `Deine Gewinnchance: ${p0} → ${p1_} %.`}${bs ? ` Besser war ${bs}.` : ''}${hint}`);
     if (n.over) t += n.over === 'remis' ? ' Remis.' : mine ? ' Schachmatt, du gewinnst!' : ' Schachmatt, dein Gegner gewinnt.';
     o.hl[n.uci.slice(0, 2)] = o.hl[n.uci.slice(2, 4)] = c ? Art.COL[c] : '#fbb91f'; if (c) o.badge = [n.uci.slice(2, 4), c];
   }
   if (V.k && innerWidth < 380) t = t.replace(/Deine Gewinnchance/g, 'Gewinnchance').replace('Bester Zug für den Gegner', 'Gegner am besten');
   if (V.sel) { o.hl[V.sel] = '#fbb91f'; o.dots = new ChessLib.Chess(n.fen).moves({ square: V.sel, verbose: true }).map(m => m.to); }
-  if ((V.tip || opp) && n.p) o.arrows.push([n.p.slice(0, 2), n.p.slice(2, 4), Viz.COL[opp ? 'op' : 'me']]);
+  if (nx) o.arrows.push([n.p.slice(0, 2), n.p.slice(2, 4), Viz.COL[opp ? 'op' : 'me']]);
   const y = n.e != null ? n : V.st.slice(0, V.k + 1).reverse().find(q => q.e != null) || n, w = y.e == null ? 50 : (turn(y) === 'w' ? C.wp(y.e) : 1 - C.wp(y.e)) * 100;
-  return `${talk(`${h}<div class="tx"><p>${Viz.rich(t, who, [me, 'me'])}</p></div><div class="two"><button class="dark" id="b-vu" ${V.k ? '' : 'disabled'}>Zug zurück</button><button class="go" id="b-vt" ${n.over || opp ? 'disabled' : ''}>Tipp</button></div>`, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${y.e == null ? '' : y.over === 'matt' ? 'Matt' : evStr(turn(y) === 'w' ? y.e : -y.e, 0)}</b></div>${boardSvg('bd', n.fen, o)}<div class="ctl"><button data-vs="-1" aria-label="Zug zurück" ${V.k ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${V.st.slice(1).map((q, j) => `<button ${j + 1 === V.k ? `id="p${S.ply}" aria-current="true"` : ''} data-vk="${j + 1}">${esc(de(q.san))}${(g => g ? Art.seal(g) : '')(vGrade(q, V.st[j]))}</button>`).join('') || '<span class="mut small">Deine Züge</span>'}</div><button data-vs="1" aria-label="Zug vor" ${V.k < V.st.length - 1 ? '' : 'disabled'}>›</button><button class="go" id="b-vq">Zur Partie</button></div><button class="wide" id="b-flip">Brett drehen</button>`;
+  return `${talk(`${h}<div class="tx"><p>${Viz.rich(t, who, [me, 'me'])}</p></div><div class="two"><button class="dark" id="b-vu" ${V.k ? '' : 'disabled'}>Zug zurück</button><button class="go" id="b-vt" ${nx ? '' : 'disabled'}>Bester Zug</button></div>`, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${y.e == null ? '' : y.over === 'matt' ? 'Matt' : evStr(turn(y) === 'w' ? y.e : -y.e, 0)}</b></div>${boardSvg('bd', n.fen, o)}<div class="ctl"><button data-vs="-1" aria-label="Zug zurück" ${V.k ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${V.st.slice(1).map((q, j) => `<button ${j + 1 === V.k ? `id="p${S.ply}" aria-current="true"` : ''} data-vk="${j + 1}">${esc(de(q.san))}${(g => g ? Art.seal(g) : '')(vGrade(q, V.st[j]))}</button>`).join('') || '<span class="mut small">Deine Züge</span>'}</div><button data-vs="1" aria-label="Zug vor" ${V.k < V.st.length - 1 ? '' : 'disabled'}>›</button><button class="go" id="b-vq">Zur Partie</button></div><button class="wide" id="b-flip">Brett drehen</button>`;
 }
 
 /* ---------- Training ---------- */
@@ -734,11 +734,11 @@ document.addEventListener('click', e => {
   else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
   else if (x.gt2) startTrain(x.gt2, null, +x.n); else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
   else if (x.opl) keep(() => S.op.plan += +x.opl); else if (x.os) keep(() => S.op.ply += +x.os); else if (x.op) keep(() => S.op.ply = +x.op); else if (x.ome) keep(() => { S.op.me = x.ome; drStart(); })
-  else if (x.vs || x.vk) keep(() => { const V = S.v; V.k = x.vk ? +x.vk : C.clamp(V.k + +x.vs, 0, V.st.length - 1); V.sel = null; V.tip = false; if (V.st[V.k].e == null) vThink(V); })
+  else if (x.vs || x.vk) keep(() => { const V = S.v; V.k = x.vk ? +x.vk : C.clamp(V.k + +x.vs, 0, V.st.length - 1); V.sel = null; if (V.st[V.k].e == null) vThink(V); })
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) { goPly(+x.ply); if (x.pb) { S.best = true; S.bk = 0; render(); } } else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
     'b-vu': () => keep(() => vBack(S.v)), 'b-vq': () => keep(() => { S.v = null; }),
-    'b-vt': async () => { const V = S.v, n = V.st[V.k]; V.tip = !V.tip; render(); if (n.e == null || !n.p) { n.e = null; try { await vEval(n); } catch (e) {} if (S.v === V) render(); } },
+    'b-vt': () => { const V = S.v, n = V.st[V.k]; if (n.p && !n.over) vPlay(V, n.p.split(' ')[0]); },
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => { S.best = !S.best; S.bk = 0; S.long = false; }), 'b-ln': () => keep(() => { const n = Why.line(D(S.game), S.an.get(S.game.id).raw, RP, S.ply - 1, M(S.game).w ? 'w' : 'b').length; S.bk = ((S.bk || 0) + 1) % n; }), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
     'b-next': () => S.ply < RP.mv.length ? goPly(S.ply + 1) : (S.tab = 'insights', render(), scrollTo(0, 0)),
     'b-key': () => { const d = D(S.game), i = d.cls.findIndex((c, j) => j >= S.ply && ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'].includes(c)); goPly(i < 0 ? RP.mv.length : i + 1); },

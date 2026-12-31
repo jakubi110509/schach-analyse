@@ -6,7 +6,7 @@ const COL = { me: '#4f9a2b', op: '#d9483b', aim: '#f08a1c', safe: '#2f7fe0', ris
 const parts = t => t.match(/(?:\d+[.…](?= ?(?:O-O|[SLTDK]?[a-h]?[1-8]?x?[a-h][1-8]))|[^.!?…])+[.!?…]*\s*/g) || [t];
 /* Rolle der Felder in einem Satz */
 const role = s => /angegriffen|zurückgeworfen/.test(s) && !/deines Gegners/.test(s) ? 'risk' : /Gabel|[Gg]reift|Droh|Druck|drückt|vertreibt|Fesselt|ungedeckt|nicht genug gedeckt|gegnerischen Freibauern/.test(s) ? 'aim' : /[Ss]chützt|[Dd]eckt/.test(s) ? 'safe' : 'key';
-const MOVE = /O-O-O|O-O|[SLTDK][a-h]?[1-8]?x?[a-h][1-8](?:=[SLTD])?[+#]?|[a-h]x[a-h][1-8](?:=[SLTD])?[+#]?|[a-h][1-8](?:=[SLTD])?[+#]?/g, ISMOVE = /(?:mit|ist|war|kam|Besser:|gewann|Statt|Nach|nach|[Ii]dee von|für den Gegner:|Gegner am besten:|\d[.…]|geht|spielt) $/;
+const MOVE = /O-O-O|O-O|[SLTDK][a-h]?[1-8]?x?[a-h][1-8](?:=[SLTD])?[+#]?|[a-h]x[a-h][1-8](?:=[SLTD])?[+#]?|[a-h][1-8](?:=[SLTD])?[+#]?/g, ISMOVE = /(?:mit|ist|war|kam|Besser:|gewann|Statt|Nach|nach|[Ii]dee von|für den Gegner:|bester Zug:|Gegner am besten:|\d[.…]|geht|spielt) $/;
 /* „den Springer nach d4“ meint das Feld, „eine Gabel nach d4“ den Bauernzug */
 const TARGET = /(?:Springer|Läufer|Turm|Dame|Bauern?|König|Figur) nach $/;
 const icon = (t, w) => `<svg class="pi" viewBox="3 3 39 39" aria-hidden="true">${PIECES[(w ? 'w' : 'b') + t]}</svg>`;
