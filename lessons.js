@@ -265,7 +265,7 @@ L Geschlossenes Sizilianisch | e4 c5 Nc3 {Weiß verzichtet auf schnelles d4.} Nc
 L Grand-Prix-Angriff | e4 c5 Nc3 Nc6 f4 {Sofort zum Angriff.} g6 Nf3 Bg7 Bc4 {Zielt auf f7.} e6 {Sperrt die Diagonale.} f5 {Ein Bauernopfer, das Linien aufreißt.}
 L Rossolimo | e4 c5 Nf3 Nc6 Bb5 {Weiß will auf c6 tauschen und Doppelbauern geben.} g6 Bxc6 dxc6 d3 {Hält das Zentrum geschlossen, das ist gut für die Springer.} Bg7 h3 {Verhindert Lg4.} Nf6 Nc3
 L Smith-Morra-Gambit | e4 c5 d4 cxd4 c3 {Bietet einen Bauern für schnelle Entwicklung.} dxc3 Nxc3 {Weiß hat offene c- und d-Linien.} Nc6 Nf3 d6 Bc4 {Zielt auf f7 und e6.} e6 O-O Nf6 Qe2 {Macht d1 für den Turm frei.} Be7 Rd1 {Der Turm drückt auf d6. Oft folgt e5.}
-# najdorf | Sizilianisch: Najdorf | b | Sicilian Defense: Najdorf; Sicilian Defense | Scharf | 5 | 5
+# najdorf | Sizilianisch: Najdorf | b | Sicilian Defense: Najdorf | Scharf | 5 | 5
 I Schwarz tauscht seinen c-Bauern gegen den weißen d-Bauern und hat danach eine Mehrheit im Zentrum. a6 nimmt Weiß das Feld b5 und bereitet e5 oder b5 vor.
 S Kompromisslos und kämpferisch. Du spielst mit Schwarz auf Gewinn, musst aber viel wissen und genau rechnen.
 W Weiß nutzt das Feld d5, das nach e5 schwach geworden ist. @ c3d5

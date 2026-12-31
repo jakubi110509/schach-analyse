@@ -247,7 +247,7 @@ const CLS = {
   inaccuracy: ['Ungenau', '?!'], mistake: ['Fehler', '?'], miss: ['Verpasst', '×'], blunder: ['Blunder', '??']
 };
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
-const VERSION = 5;
+const VERSION = 6;
 function replay(g) {
   const c = new (ChessCls())(), fens = [c.fen()], mv = [], legal = [];
   for (const s of g.san) { legal.push(c.moves().length); let m; try { m = c.move(s); } catch (e) { break; } mv.push(m); fens.push(c.fen()); }
@@ -293,12 +293,13 @@ function derive(g, raw, rp) {
     cls.push(c);
     /* Taktik für die Seite am Zug */
     const t = i >= 2 ? tacticAt(fens[i], pv, raw.e[i], raw.s[i], prev) : null;
-    if (t) {
-      const found = isBest || (L <= .03 && (!t.mate || raw.e[i + 1] < -MATESC)), l = last[m.color];
+    /* Ein anderer, fast gleich guter Zug ist weder gefunden noch verpasst */
+    if (t && (isBest || L > .03 || t.mate)) {
+      const found = isBest || (L <= .03 && raw.e[i + 1] < -MATESC), l = last[m.color];
       const cont = l && l.end === i - 2 && (t.mate && l.mate || l.found && !t.mate || l.san === t.san);
       if (cont) { l.end = i; if (t.mate && found && i === N - 1) l.found = true; }
       else {
-        const o = { i, c: m.color, mate: t.mate, m: t.m, san: t.san, gain: t.gain, found, allowed: i > 0 && loss[i - 1] > .08, end: i };
+        const o = { i, c: m.color, mate: t.mate, m: t.m, san: found ? m.san : t.san, gain: t.gain, found, allowed: i > 0 && loss[i - 1] > .08, end: i };
         tac.push(o); last[m.color] = o;
       }
     }
