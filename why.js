@@ -133,17 +133,17 @@ function explain(g, d, raw, rp, i, me, note) {
   const m = rp.mv[i], own = m.color === me, pv = pvOf(raw, i), cls = d.cls[i], bad = C.BAD.includes(cls), isB = pv[0] === m.lan, S = [], rep = pvOf(raw, i + 1), end = i + 1 >= rp.mv.length && !rep.length, ch = x => Math.round(m.color === 'w' ? x : 100 - x);
   const mv_ = own ? x => x : you, re_ = own ? you : x => x, did = note || mv_( say(idea(rp.fens[i], m.lan, isB ? pv : null, raw.e[i], rp.mv[i - 1], raw.s[i]), 2));
   const best = pv.length ? idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i]).map(mv_) : [], bs = de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
-  S.push([own ? isB || !bad ? 'Die Idee deines Zugs' : 'Was dein Zug wollte' : 'Was dein Gegner macht', did]);
+  S.push([own ? isB || !bad ? 'Die Idee deines Zugs' : 'Was dein Zug wollte' : 'Was dein Gegner macht', did, { fen: rp.fens[i], uci: m.lan, mine: own, text: did }]);
   if (bad && rep.length) {
     const rs = de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || ''), ri = re_(say(idea(rp.fens[i + 1], rep[0], rep, raw.e[i + 1], m, raw.s[i + 1]), 2)), a = outcome(rp.fens[i + 1], rep), z = outcome(rp.fens[i], pv), got = m.captured ? VAL[m.captured] : 0, dif = raw.e[i] + raw.e[i + 1], x = a == null || z == null || Math.abs(a) > 50 || Math.abs(z) > 50 || dif < (z - got + a) * 60 ? 0 : z - (got - a);
-    S.push([own ? 'Das Problem' : 'Deine Chance', `${own ? 'Dein Gegner antwortet' : 'Du antwortest'} am besten mit ${rs}. ${ri}${x >= 2 ? ` ${own ? 'Gegenüber dem besten Zug kostet dich das' : 'Gegenüber dem besten Zug bringt dir das'} ${mat(x)}.` : ''}`]);
+    S.push([own ? 'Das Problem' : 'Deine Chance', `${own ? 'Dein Gegner antwortet' : 'Du antwortest'} am besten mit ${rs}. ${ri}${x >= 2 ? ` ${own ? 'Gegenüber dem besten Zug kostet dich das' : 'Gegenüber dem besten Zug bringt dir das'} ${mat(x)}.` : ''}`, { fen: rp.fens[i + 1], uci: rep[0], mine: !own, text: ri, last: m.lan }]);
   }
-  if (!isB && bs) S.push([bad ? `Besser war ${bs}` : `Am genauesten war ${bs}`, say(best, 3)]);
+  if (!isB && bs) S.push([bad ? `Besser war ${bs}` : `Am genauesten war ${bs}`, say(best, 3), { fen: rp.fens[i], uci: pv[0], mine: own, text: say(best, 3) }]);
   if (cls === 'great') S.push(['Warum das stark ist', 'Alle anderen Züge waren deutlich schwächer.']);
   if (cls === 'sneaky') S.push(['Warum das stark ist', 'Darauf gibt es nur eine gute Antwort, und die ist leicht zu übersehen.']);
-  const pl = end ? [] : plan(own ? rp.fens[i] : rp.fens[i + 1]); if (pl.length) S.push([own ? 'Worauf es hier ankam' : 'Worauf es jetzt ankommt', pl]);
+  const pl = end ? [] : plan(own ? rp.fens[i] : rp.fens[i + 1]); if (pl.length) S.push([own ? 'Worauf es hier ankam' : 'Worauf es jetzt ankommt', pl, { fen: own ? rp.fens[i] : rp.fens[i + 1], text: pl.join(' ') }]);
   S.push(['Gewinnchance', `${own ? 'Deine' : 'Die deines Gegners'}: ${ch(d.ww[i])} % vor dem Zug, ${ch(d.ww[i + 1])} % danach.`]);
-  return { secs: S, best: bs, hint: best[0] || '', did, isB };
+  return { secs: S, reply: rep.length ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '', bestU: pv[0], replyU: rep[0], best: bs, hint: best[0] || '', did, isB };
 }
 /* Fazit: die drei wichtigsten Punkte einer Partie, jedes Thema nur einmal, das Teuerste zuerst.
    t = was tun, x = was in dieser Partie passiert ist, i = passender Zug */
@@ -177,6 +177,12 @@ function three(g, d, raw, rp, M) {
   const used = new Set(out.map(e => e.i)), small = d.loss.map((l, i) => [l, i]).filter(([l, i]) => i % 2 === k && l > .015 && d.cls[i] !== 'book' && !used.has(i) && raw.p[i]).sort((x, y) => y[0] - x[0]);
   if (out.length < 3 && small.length) { const i = small[0][1], w = say(idea(rp.fens[i], raw.p[i].split(' ')[0], raw.p[i].split(' '), raw.e[i], rp.mv[i - 1], raw.s[i]), 1); out.push({ key: 'fein', i, t: `Schau dir die Idee von ${best(i)} an.`, x: `${no(i)} war in Ordnung, ${best(i)} aber noch genauer. ${w}` }); }
   for (const [t, x] of [['Schau vor jedem Zug auf Schachs, Schlagzüge und Drohungen.', 'Mit dieser Gewohnheit bleiben Partien sauber.'], ['Verbessere in ruhigen Stellungen deine schlechteste Figur.', 'So findest du auch ohne Taktik einen guten Plan.'], ['Wiederhole die Eröffnung dieser Partie.', 'Dann sparst du am Anfang Zeit für die schweren Stellungen.']]) if (out.length < 3) out.push({ key: 'allg', i: null, t, x: 'Allgemeiner Tipp: ' + x });
+  for (const e of out) {
+    if (e.i == null) continue; const i = e.i, pv = pvOf(raw, i), re = pvOf(raw, i + 1)[0];
+    if (['conv', 'entw', 'roch'].includes(e.key) || !pv.length) { e.v = [{ cap: 'Die Stellung', ply: i + 1, fen: rp.fens[i + 1], text: e.key === 'entw' ? e.x : '', last: rp.mv[i].lan }]; continue; }
+    const id = say(idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i]), 2); e.who = { played: de(g.san[i]), best: best(i), reply: re ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '' };
+    e.v = [{ cap: 'Gespielt', move: e.who.played, reply: e.who.reply, ply: i + 1, fen: rp.fens[i + 1], uci: re, mine: false, last: rp.mv[i].lan, bad: 1 }, { cap: 'Besser', move: e.who.best, ply: i + 1, b: 1, fen: rp.fens[i], uci: pv[0], mine: true, text: id }];
+  }
   return out;
 }
 return { say, three, idea, plan, line, explain };
