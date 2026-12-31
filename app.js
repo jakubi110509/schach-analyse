@@ -270,7 +270,7 @@ function activity() {
 }
 
 /* ---------- Ansichten ---------- */
-const REPS = [['over', 'Übersicht', I.bars], ['blunder', 'Blunder', I.king], ['tactic', 'Taktiken', I.puzzle], ['opening', 'Eröffnung', I.book], ['conv', 'Conversion', I.crown], ['clock', 'Uhr', I.clock]];
+const REPS = [['over', 'Übersicht', I.bars], ['goal', 'Elo-Ziel', I.target], ['blunder', 'Blunder', I.king], ['tactic', 'Taktiken', I.puzzle], ['opening', 'Eröffnung', I.book], ['conv', 'Conversion', I.crown], ['clock', 'Uhr', I.clock]];
 const blunders = L => L.filter(D).reduce((s, g) => s + D(g).cls.filter((c, i) => c === 'blunder' && i % 2 === K(g)).length, 0);
 const V = {
   home() {
@@ -278,14 +278,14 @@ const V = {
     return `<h1>Schach-Analyse</h1>${talk(S.demo ? '<p>Gib deinen Chess.com-Namen ein, dann sehe ich mir deine Partien an.</p>' : `<p>Hallo ${esc(S.me)}! ${last ? `Deine letzte Partie war ${M(last).score === 1 ? 'ein Sieg' : M(last).score ? 'ein Remis' : 'eine Niederlage'} gegen ${esc(M(last).opp)}.` : ''}</p>`)}
     <form class="user" id="f-user"><input id="i-user" aria-label="Chess.com-Benutzername" placeholder="Chess.com-Benutzername" value="${esc(S.demo ? S.typed || ls.get('user') || '' : S.me)}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><button class="go">Laden</button></form><p id="status" class="small mut" role="status">${esc(S.st || '')}</p>
     <div class="tiles"><div><small>Rating</small><b class="mono">${e || '–'}</b>${delta(eloDiff(L))}</div><div><small>Winrate</small><b class="mono">${pct(winr(L))}</b></div><div><small>Partien</small><b class="mono">${L.length}</b></div></div>
-    ${last ? `<button class="go wide" data-g="${esc(last.id)}">Letzte Partie ansehen</button>` : ''}<button class="wide" data-v="train">${I.train} Aus deinen Fehlern lernen <span class="pill mono">${pz}</span></button>
+    ${goalCard()}${last ? `<button class="go wide" data-g="${esc(last.id)}">Letzte Partie ansehen</button>` : ''}<button class="wide" data-v="train">${I.train} Aus deinen Fehlern lernen <span class="pill mono">${pz}</span></button>
     <section class="card"><div class="hd"><h3>Neueste Partien</h3><button data-v="games">Alle</button></div>${S.games.slice(0, 5).map(rowGame).join('')}</section>`;
   },
   coach() {
     const L = list(), R = S.rep, opp = L.map(g => M(g).oppElo).filter(Boolean).sort((a, b) => a - b), q = f => Math.round(opp[Math.floor((opp.length - 1) * f)] / 100) * 100;
     return `<div class="tabs" id="tabs">${REPS.map(([k, t, ic]) => `<button data-rep="${k}" aria-pressed="${k === R}">${ic}${t}${k === 'blunder' && blunders(L) ? `<span class="mut mono">${blunders(L)}</span>` : ''}</button>`).join('')}</div>
-    <div class="who"><span class="ava">${esc((S.me[0] || '?').toUpperCase())}</span><div><h2>${esc(S.me)}</h2><p class="mut small">${L.length} Partien${opp.length ? `, Gegner ${q(.1)} bis ${q(.9)}` : ''}</p></div><button id="b-share" class="share">Teilen</button></div>${filters()}<button class="wide" id="b-upd">Report aktualisieren</button><p id="status" class="small mut" role="status">${esc(S.st || '')}</p>
-    ${R === 'over' ? overview() : REP[R](L, [...L].reverse().filter(D)) + (R === 'tactic' ? tacticsCard(L) : '') + (R === 'clock' ? '' : anNote(L))}`;
+    <div class="who"><span class="ava">${esc((S.me[0] || '?').toUpperCase())}</span><div><h2>${esc(S.me)}</h2><p class="mut small">${L.length} Partien${opp.length ? `, Gegner ${q(.1)} bis ${q(.9)}` : ''}</p></div><button id="b-share" class="share">Teilen</button></div>${R === 'goal' ? `<div class="filters" style="grid-template-columns:1fr">${sel('s-cls', 'Bedenkzeit', (S.kinds || []).map(([k, n]) => [k, `${C.CLASSES[k] || k} (${n})`]), goalCls())}</div>` : filters()}<button class="wide" id="b-upd">Report aktualisieren</button><p id="status" class="small mut" role="status">${esc(S.st || '')}</p>
+    ${R === 'over' ? overview() : R === 'goal' ? goalView() : REP[R](L, [...L].reverse().filter(D)) + (R === 'tactic' ? tacticsCard(L) : '') + (R === 'clock' ? '' : anNote(L))}`;
   },
   games() {
     const L = list().filter(g => (!S.find || (M(g).opp + ' ' + C.opening(g).fam).toLowerCase().includes(S.find.toLowerCase())) && (!S.res || cl(M(g).score) === S.res));
@@ -299,6 +299,52 @@ const V = {
   },
   game: gameView, train: trainView, brain: brainView, open: openView
 };
+/* ---------- Elo-Ziel ---------- */
+const js = (k, d) => { try { return JSON.parse(ls.get(k)) || d; } catch (e) { return d; } }, today = () => { const t = new Date(); return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate(); };
+const goalCls = () => S.cls || ((S.kinds || [])[0] || [''])[0], goalKey = () => S.me.toLowerCase() + '|' + goalCls(), goalGames = () => S.games.filter(g => g.cls === goalCls());
+const toGoal = () => { S.view = 'coach'; S.rep = 'goal'; render(); scrollTo(0, 0); };
+/* Heute erledigte Aufgaben je Art, dazu die Trainingstage für die Serie */
+function tick(k) { const t = js('day', {}), d = today(); if (t.d !== d) { t.d = d; t.n = {}; } t.n[k] = (t.n[k] || 0) + 1; ls.set('day', JSON.stringify(t)); const D_ = js('days', []); if (!D_.includes(d)) { D_.push(d); ls.set('days', JSON.stringify(D_.slice(-400))); } }
+const doneToday = k => { const t = js('day', {}); return t.d === today() && t.n[k] || 0; };
+function streak() { const s = new Set(js('days', [])), t = new Date(); let n = 0; const k = () => t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate(); if (!s.has(k())) t.setDate(t.getDate() - 1); while (s.has(k())) { n++; t.setDate(t.getDate() - 1); } return n; }
+let gc = null; function goal() { const G = goalGames(), a = G.slice(0, 60), k = goalKey() + a.map(g => g.id + (D(g) ? 1 : 0)).join(); if (!gc || gc.k !== k) gc = { k, v: Goal.build(G, S.me, D) }; return gc.v; }
+const saved = () => js('goals', {})[goalKey()], setGoal = v => { const o = js('goals', {}); o[goalKey()] = v; ls.set('goals', JSON.stringify(o)); };
+function weakOpening() { const m = new Map(); for (const g of goalGames().slice(0, 60)) { const o = Book.pick(C.opening(g).name); if (!o) continue; const w = M(g).w, k = o.id + w, e = m.get(k) || { o, w, n: 0, s: 0 }; e.n++; e.s += M(g).score; m.set(k, e); } return [...m.values()].filter(e => e.n >= 2).sort((a, b) => (b.n - b.s) * (1 - b.s / b.n) - (a.n - a.s) * (1 - a.s / a.n))[0] || null; }
+function tasks(focus) {
+  const n = [8, 5, 4], T = []; focus.forEach((k, i) => { const a = Goal.AREA[k], own = puzzles(a.kind).length, kind = own ? a.kind : 'err', c = Math.min(n[i], own || puzzles('err').length), e = T.find(t => t.kind === kind); if (!c) return; if (e) return; T.push({ kind, n: c, t: a.t, s: { blu: 'Stellungen, in denen dir ein Blunder passiert ist', tac: 'verpasste Taktiken aus deinen Partien', conv: 'Gewinnstellungen, die du aus der Hand gegeben hast', end: 'Endspielfehler aus deinen Partien', opn: 'Eröffnungsfehler aus deinen Partien', rush: 'Aufgaben mit 20 Sekunden Bedenkzeit', err: 'Fehler aus deinen Partien' }[kind] }); });
+  const w = focus.includes('opening') && weakOpening(); if (w) T.push({ kind: 'drill', n: 1, t: 'Eröffnung üben', s: `${w.o.name}, eine Variante`, w }); return T;
+}
+const p1 = x => dec(x, 1), gfmt = (k, v) => v == null ? '–' : k === 'blunder' ? p1(v) : k === 'endgame' || k === 'small' ? p1(v) : Math.round(v) + ' %';
+function goalFacts(k, G) {
+  const X = goalGames().slice(0, 60).filter(D), L = [], n = G.ids[k].length; if (n) L.push(`${p1(G.lost[k])} Punkte in ${X.length} Partien gingen vor allem dadurch verloren.`); else L.push('Hier liegst du unter dem Niveau deines Ziels, auch wenn es noch keine Partie allein entschieden hat.');
+  const top = f => { const m = {}; for (const g of X) for (const t of D(g).tac) if (f(t, M(g).w ? 'w' : 'b')) { const q = t.mate ? 'Matt' : C.MOTIF[t.m][0]; m[q] = m[q] || { n: 0, t }; m[q].n++; } return Object.entries(m).filter(x => x[0] !== C.MOTIF.combo[0]).sort((a, b) => b[1].n - a[1].n)[0]; };
+  if (k === 'blunder') { const t = top((t, c) => t.c !== c && t.allowed); if (t) L.push(`Am häufigsten lässt du das zu: ${t[0]} (${t[1].n}-mal).`); const ph = { o: 0, m: 0, e: 0 }; for (const g of X) D(g).cls.forEach((c, i) => { if (c === 'blunder' && i % 2 === K(g)) ph[D(g).ph[i]]++; }); const b = Object.entries(ph).sort((a, b) => b[1] - a[1])[0]; if (b[1] > 1) L.push(`Die meisten Blunder passieren ${{ o: 'in der Eröffnung', m: 'im Mittelspiel', e: 'im Endspiel' }[b[0]]}.`); }
+  if (k === 'tactics') { const t = top((t, c) => t.c === c && !t.found); if (t) L.push(`Am häufigsten verpasst: ${t[0]} (${t[1].n}-mal). ${t[1].t.mate ? 'Prüfe jedes Schach bis zum Ende.' : C.MOTIF[t[1].t.m][1]}`); }
+  if (k === 'clock') { const z = X.filter(g => g.how === 'time' && !M(g).score).length; L.push(`${z} ${z === 1 ? 'Partie' : 'Partien'} auf Zeit verloren.`); }
+  if (k === 'opening') { const w = weakOpening(); if (w) L.push(`Am schwierigsten: ${w.o.name} mit ${w.w ? 'Weiß' : 'Schwarz'} (${p1(w.s)} Punkte aus ${w.n} Partien).`); }
+  if (k === 'conversion') { const c = X.filter(g => D(g).adv[K(g)] != null); L.push(`Du hattest ${c.length} klare Gewinnstellungen und hast ${c.filter(g => M(g).score === 1).length} davon gewonnen.`); }
+  if (k === 'endgame') { const e = X.map(g => [D(g).phase[K(g)][2], D(g).phase[1 - K(g)][2]]).filter(x => x[0] != null && x[1] != null); if (e.length) L.push(`Accuracy im Endspiel: du ${p1(C.avg(e.map(x => x[0])))}, deine Gegner ${p1(C.avg(e.map(x => x[1])))}.`); }
+  return L;
+}
+function goalCard() {
+  if (!S.games.length || !goalCls()) return ''; const s = saved(), G = goal(); if (!G.rating) return ''; const to = s ? s.to : G.to, T = G.focus ? tasks(s ? s.focus : G.focus) : [], d = T.filter(t => doneToday(t.kind) >= t.n).length;
+  return `<button class="goalc" data-rep="goal"><span class="goalh"><b class="mono">${G.rating}</b> → <b class="mono to">${to}</b></span>${G.focus ? `Dein Schwerpunkt: <strong>${Goal.AREA[(s ? s.focus : G.focus)[0]].t}</strong><br><small>${s ? `Heute ${d} von ${T.length} Übungen fertig` : 'Trainingsplan ansehen'} ›</small>` : `<small>Noch ${G.need - G.n} analysierte Partien bis zu deinem Plan ›</small>`}</button>`;
+}
+function goalView() {
+  const G = goal(), s = saved(), L = goalGames(); if (!G.rating) return empty('Für diese Bedenkzeit kenne ich dein Rating noch nicht. Lade zuerst Partien.');
+  const to = s ? s.to : G.to, from = s ? s.from : Math.min(G.rating, to - 100), hit = s && G.rating >= s.to, bar = C.clamp((G.rating - from) / (to - from) * 100, 0, 100);
+  const head = `<section class="card"><h3>${hit ? 'Ziel erreicht!' : 'Dein nächstes Ziel'}</h3><div class="goalh"><b class="mono">${G.rating}</b> → <b class="mono to">${to}</b><span class="mut">${hit ? 'geschafft' : `noch ${to - G.rating} Punkte`}</span></div><div class="gbar"><i style="width:${bar}%"></i></div>`;
+  if (!G.focus) return `${head}<p>Für einen ehrlichen Plan brauche ich mindestens ${G.need} analysierte Partien in dieser Bedenkzeit. Bisher sind es ${G.n}.</p>${G.total < G.need ? '<p class="mut">Spiele noch ein paar Partien oder wähle oben eine andere Bedenkzeit.</p>' : ''}</section>${anNote(L)}`;
+  const F = s && !hit ? s.focus : G.focus, T = tasks(F), all = T.length && T.every(t => doneToday(t.kind) >= t.n), sr = streak(), since = s ? L.filter(g => g.end * 1000 > s.t) : [], sa = since.filter(D), nm = sa.length >= 5 ? Goal.metrics(sa.map(g => ({ g, m: M(g), d: D(g) }))) : null;
+  const per10 = Math.round(G.gap * 100) / 10, max = Math.max(...Object.values(G.lost), 1);
+  return `${head}<p>${G.gap > .005 ? `Gegen deine letzten Gegner (Ø ${Math.round(G.opp)}) holst du <strong>${p1(G.have * 10)}</strong> Punkte aus 10 Partien. Ein Spieler mit ${G.to} holt gegen sie etwa <strong>${p1(G.want * 10)}</strong>. Dir fehlen also rund ${p1(per10)}.` : `Gegen deine letzten Gegner (Ø ${Math.round(G.opp)}) holst du ${p1(G.have * 10)} Punkte aus 10 Partien. Das reicht schon für ${G.to}. Spiele so weiter, dann zieht dein Rating nach.`}</p>${!s ? `<button class="go wide" id="b-gs">Ziel ${G.to} starten</button>` : hit ? `<button class="go wide" id="b-gs">Nächstes Ziel: ${G.to}</button>` : `<p class="mut small">Gestartet am ${day(s.t / 1000, 1)} mit ${s.from}. Seitdem ${since.length} ${since.length === 1 ? 'Partie' : 'Partien'}${sr ? `, Trainingsserie: ${sr} ${sr === 1 ? 'Tag' : 'Tage'}` : ''}.</p>`}</section>
+  <section class="card"><h3>${all ? 'Für heute fertig!' : 'Heute trainieren'}</h3><p class="mut small">Alle Aufgaben stammen aus deinen eigenen Partien.</p>${T.map(t => { const n = Math.min(doneToday(t.kind), t.n), ok = n >= t.n; return `<div class="task ${ok ? 'ok' : ''}"><i>${ok ? '✓' : ''}</i><span><strong>${t.t}</strong><small>${n} von ${t.n}: ${esc(t.s)}</small></span><button ${ok ? '' : 'class="go"'} ${t.w ? `data-ol="${t.w.o.id}" data-oc="${t.w.w ? 'w' : 'b'}"` : `data-gt2="${t.kind}" data-n="${ok ? t.n : t.n - n}"`}>${ok ? 'Nochmal' : n ? 'Weiter' : 'Start'}</button></div>`; }).join('') || empty('Noch keine passenden Aufgaben.')}</section>
+  <section class="card"><h3>Achte in der nächsten Partie darauf</h3>${F.slice(0, 2).map(k => `<p>${Goal.AREA[k].rule}</p>`).join('')}</section>
+  <h2>Daran musst du arbeiten</h2>${F.map((k, i) => { const a = Goal.AREA[k], v = s && s.now ? s.now[k] : G.M[k], z = s && s.aim ? s.aim[k] : G.aim[k], c = nm && nm[k]; return `<section class="card"><h3>${i + 1}. ${a.t}</h3>${goalFacts(k, G).map(t => `<p>${esc(t)}</p>`).join('')}${v != null && z != null ? `<div class="now"><span><small>${s ? 'Beim Start' : 'Jetzt'}</small><b class="mono">${gfmt(k, v)}</b></span><span>→</span><span><small>Richtwert</small><b class="mono up">${gfmt(k, z)}</b></span></div><p class="mut small">${a.unit}${s ? c != null ? `. Seit dem Start: <strong class="${(a.up ? c >= v : c <= v) ? 'up' : 'down'}">${gfmt(k, c)}</strong>` : `. Den Vergleich zeige ich nach 5 neuen analysierten Partien (bisher ${sa.length})` : ''}.</p>` : ''}<button data-rep="${{ blunder: 'blunder', tactics: 'tactic', conversion: 'conv', endgame: 'blunder', opening: 'opening', clock: 'clock' }[k]}">Report ansehen</button></section>`; }).join('')}
+  <section class="card"><h3>Hier verlierst du Punkte</h3><p>${p1(G.all)} verlorene Punkte aus ${G.n} analysierten Partien, nach Hauptursache:</p>${Object.entries(G.lost).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="hb"><span>${Goal.AREA[k].s}</span><i style="width:${v / max * 100}%"></i><b class="mono">${p1(v)}</b></div>`).join('')}<p class="mut small">Eine Niederlage zählt 1, ein Remis 0,5. Jede Partie bekommt genau eine Hauptursache, das ist eine Vereinfachung.</p></section>
+  ${s && !hit ? `<section class="card"><h3>Plan anpassen</h3><p>${sa.length >= 15 ? `Du hast ${sa.length} neue analysierte Partien. Jetzt lohnt sich ein neuer Plan.` : 'Bleib bei einem Plan am besten 15 bis 20 Partien lang, sonst siehst du keinen Effekt.'}</p><button class="${sa.length >= 15 ? 'go ' : ''}wide" id="b-gn">Schwächen neu auswerten</button></section>` : ''}${anNote(L)}<p class="mut small">Richtwerte sind Schätzungen aus deinen Partien. Sie zeigen die Richtung, garantieren aber kein Rating.</p>`;
+}
+function startGoal(neu) { const G = goal(), s = saved(); if (!G.focus) return; setGoal({ from: neu && s ? s.from : G.rating, to: neu && s ? s.to : G.to, t: Date.now(), focus: G.focus, now: G.M, aim: G.aim }); render(); scrollTo(0, 0); }
 const gameList = L => (L.length ? L.slice(0, S.page).map(rowGame).join('') : empty('Keine passenden Partien.')) + (L.length > S.page ? `<p><button class="wide" id="b-page">Mehr anzeigen (${L.length - S.page})</button></p>` : '');
 const REP = {
   opening(L, A) {
@@ -398,21 +444,23 @@ function goPly(i) { S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false
 
 /* ---------- Training ---------- */
 const solved = () => { try { return new Set(JSON.parse(ls.get('solved') || '[]')); } catch (e) { return new Set(); } };
+const ERR = { err: () => 1, rush: () => 1, blu: (d, i, k) => d.cls[i] === 'blunder', conv: (d, i, k) => (k ? 100 - d.ww[i] : d.ww[i]) >= 80, end: (d, i) => d.ph[i] === 'e', opn: (d, i) => i < 24 };
 function puzzles(kind, only) {
   const out = [];
   for (const g of only ? [only] : S.games.slice(0, 200)) {
     const a = S.an.get(g.id); if (!a) continue; const k = K(g);
-    if (kind === 'err') a.d.cls.forEach((c, i) => { if (i % 2 === k && ['mistake', 'miss', 'blunder'].includes(c) && a.raw.p[i]) out.push({ g, i, c }); });
+    if (ERR[kind]) a.d.cls.forEach((c, i) => { if (i % 2 === k && ['mistake', 'miss', 'blunder'].includes(c) && a.raw.p[i] && ERR[kind](a.d, i, k)) out.push({ g, i, c }); });
     else a.d.tac.forEach(t => { if ((t.c === 'w') === (k === 0) && !t.found && (kind === 'mate') === !!t.mate) out.push({ g, i: t.i, t }); });
   }
   return out;
 }
-function startTrain(kind, only) {
-  const s = solved(), all = puzzles(kind, only), fresh = all.filter(x => only || !s.has(x.g.id + '#' + x.i)); S.tr = { kind, only, list: fresh, left: fresh.length, n: 0, ok: 0 }; loadPz(); S.view = 'train'; render(); scrollTo(0, 0);
+function startTrain(kind, only, goal) {
+  const s = solved(), all = puzzles(kind, only), un = x => !s.has(x.g.id + '#' + x.i), fresh = goal ? [...all.filter(un), ...all.filter(x => !un(x))].slice(0, goal) : all.filter(x => only || un(x)); S.tr = { kind, only, goal, list: fresh, left: fresh.length, n: 0, ok: 0 }; loadPz(); S.view = 'train'; render(); scrollTo(0, 0);
 }
-function loadPz() { const T = S.tr, x = T.list[T.n]; T.state = 'play'; T.sel = null; T.hint = 0; T.msg = ''; T.fail = false; if (!x) return; T.x = x; T.fen = C.replay(x.g).fens[x.i]; T.pv = S.an.get(x.g.id).raw.p[x.i]; T.chess = new ChessLib.Chess(T.fen); T.last = null; }
+function loadPz() { const T = S.tr, x = T.list[T.n]; T.state = 'play'; T.sel = null; T.hint = 0; T.msg = ''; T.fail = false; if (!x) return; T.x = x; T.fen = C.replay(x.g).fens[x.i]; T.pv = S.an.get(x.g.id).raw.p[x.i]; T.chess = new ChessLib.Chess(T.fen); T.last = null; T.cnt = false; clearInterval(S.rt); if (T.kind === 'rush') { T.end = Date.now() + 20000; S.rt = setInterval(() => { if (S.tr !== T || T.x !== x || T.state === 'done') return clearInterval(S.rt); const l = Math.ceil((T.end - Date.now()) / 1000); if ($('rt')) $('rt').textContent = Math.max(0, l) + ' s'; if (l <= 0) { clearInterval(S.rt); T.fail = true; T.msg = 'Die 20 Sekunden sind um. Löse die Aufgabe trotzdem noch.'; if (S.view === 'train') render(); } }, 250); } }
 function trainView() {
-  const T = S.tr; if (!T) {
+  const T = S.tr; if (T && T.state === 'done' && !T.cnt) { T.cnt = true; tick(T.kind); }
+  if (!T) {
     const k = [['err', 'Aus Fehlern lernen', 'Finde den besseren Zug an der Stelle, an der du danebenlagst.', I.target], ['tac', 'Verpasste Taktiken', 'Gabeln, Fesselungen und hängendes Material aus deinen Partien.', I.puzzle], ['mate', 'Verpasste Matts', 'Hier hattest du ein Matt in höchstens sechs Zügen.', I.mate]], s = solved();
     const od = opDue().length; return `<h1>Training</h1>${talk('<p>Die besten Aufgaben kommen aus deinen eigenen Partien.</p>')}<button class="mode" data-v="open">${I.book}<span><b>Eröffnungstrainer</b><small class="mut">Ideen, Züge und Pläne fürs Mittelspiel.${od ? ` ${od} zum Wiederholen.` : ''}</small></span><span class="pill mono">${od || Book.L.length}</span></button>${k.map(([a, t, x, ic]) => { const P = puzzles(a), n = P.filter(p => !s.has(p.g.id + '#' + p.i)).length; return `<button class="mode" data-tr="${a}" ${n ? '' : 'disabled'}>${ic}<span><b>${t}</b><small class="mut">${x}</small></span><span class="pill mono">${n}</span></button>`; }).join('')}<p class="mut small">Gelöste Aufgaben verschwinden aus der Zahl.</p>${s.size ? '<button id="b-reset">Gelöste zurücksetzen</button>' : ''}${anNote(list())}`;
   }
@@ -421,7 +469,7 @@ function trainView() {
   if (T.state === 'done') { o.hl = { [T.last[0]]: '#5f9d2f', [T.last[1]]: '#5f9d2f' }; o.badge = [T.last[1], 'best']; }
   else { o.hl = {}; if (T.last) o.hl[T.last[0]] = o.hl[T.last[1]] = '#dd6650'; if (T.hint) o.hl[T.pv.slice(0, 2)] = '#fbb91f'; if (T.sel) { o.hl[T.sel] = '#fbb91f'; o.dots = T.chess.moves({ square: T.sel, verbose: true }).map(m => m.to); } }
   const L = T.state === 'done' ? C.pvSan(T.fen, T.pv, 5).map(C.deSan).join(' ') : '';
-  return `${back}${talk(`<h3>${T.state === 'done' ? (T.gave ? 'Lösung' : 'Richtig!') : T.state === 'check' ? 'Ich prüfe …' : (w ? 'Weiß' : 'Schwarz') + ' am Zug'}</h3><div class="tx"><p>${T.state === 'done' ? `${T.gave || T.msg ? esc(T.msg || `Der beste Zug ist ${best}.`) : `${esc(best)} ist der beste Zug.`} Folge: ${esc(L)}` : esc(T.msg || `In der Partie kam ${C.deSan(x.g.san[x.i])}. Finde etwas Besseres.`)}</p></div>`, '', 'fix tr')}${boardSvg('tb', T.chess.fen(), o)}<div class="two">${T.state === 'done' ? `<button data-g="${esc(x.g.id)}" data-p="${x.i + 1}">Zur Partie</button><button class="go" id="b-tn">Weiter</button>` : `<button id="b-th">Tipp</button><button id="b-ts">Lösung</button>`}</div><p class="mut small mid mono">Aufgabe ${T.n + 1} von ${T.list.length}, ${T.ok} gelöst</p>`;
+  return `${back}${talk(`<h3>${T.state === 'done' ? (T.gave ? 'Lösung' : 'Richtig!') : T.state === 'check' ? 'Ich prüfe …' : (w ? 'Weiß' : 'Schwarz') + ' am Zug'}${T.kind === 'rush' && T.state !== 'done' ? ` <span class="mono" id="rt">${Math.max(0, Math.ceil((T.end - Date.now()) / 1000))} s</span>` : ''}</h3><div class="tx"><p>${T.state === 'done' ? `${T.gave || T.msg ? esc(T.msg || `Der beste Zug ist ${best}.`) : `${esc(best)} ist der beste Zug.`} Folge: ${esc(L)}` : esc(T.msg || `In der Partie kam ${C.deSan(x.g.san[x.i])}. Finde etwas Besseres.`)}</p></div>`, '', 'fix tr')}${boardSvg('tb', T.chess.fen(), o)}<div class="two">${T.state === 'done' ? `<button data-g="${esc(x.g.id)}" data-p="${x.i + 1}">Zur Partie</button><button class="go" id="b-tn">Weiter</button>` : `<button id="b-th">Tipp</button><button id="b-ts">Lösung</button>`}</div><p class="mut small mid mono">${T.goal ? 'Trainingsplan, Aufgabe' : 'Aufgabe'} ${T.n + 1} von ${T.list.length}, ${T.ok} gelöst</p>`;
 }
 async function trainMove(from, to) {
   const T = S.tr, legal = T.chess.moves({ square: from, verbose: true }).filter(m => m.to === to), mv = legal.find(m => m.lan === T.pv.split(' ')[0]) || legal.find(m => !m.promotion || m.promotion === 'q'); if (!mv) return false;
@@ -484,7 +532,7 @@ function opLesson(O) {
 }
 function drStart() { const O = S.op, d = O.dr = { ply: 0, err: 0, help: 0, sel: null, msg: '', bad: null, hint: false, done: false, c: new ChessLib.Chess() }; O.flip = O.me === 'b'; O.tab = 'drill'; drAuto(d); }
 const drMine = (O, d) => (d.ply % 2 === 0) === (O.me === 'w');
-function drPlay(O, d) { const m = d.c.move(O.line.san[d.ply]); d.last = [m.from, m.to]; d.ply++; d.sel = d.bad = null; d.hint = false; if (d.ply >= O.line.san.length) { d.done = true; if (!d.saved) { d.saved = true; const P = opGet(); P[O.line.id] = Book.next(P[O.line.id], !d.err && !d.help, Date.now()); ls.set('op', JSON.stringify(P)); } } }
+function drPlay(O, d) { const m = d.c.move(O.line.san[d.ply]); d.last = [m.from, m.to]; d.ply++; d.sel = d.bad = null; d.hint = false; if (d.ply >= O.line.san.length) { d.done = true; if (!d.saved) { d.saved = true; const P = opGet(); P[O.line.id] = Book.next(P[O.line.id], !d.err && !d.help, Date.now()); ls.set('op', JSON.stringify(P)); tick('drill'); } } }
 function drAuto(d) { const O = S.op; if (!d.done && !drMine(O, d)) setTimeout(() => { if (S.op !== O || O.dr !== d || d.done || drMine(O, d)) return; drPlay(O, d); if (S.view === 'open' && O.tab === 'drill') render(); }, d.ply ? 650 : 350); }
 function opDrill(O) {
   const d = O.dr, N = O.line.san.length, my = drMine(O, d), i = d.ply, w = d.c.turn() === 'w', o = { flip: O.flip, theme: theme(), hl: {} };
@@ -521,11 +569,22 @@ function startBrain(c) { clearInterval(S.bt); S.brain = { q: rnd(), ok: 0, bad: 
 const SWITCH = 'switch' in HTMLInputElement.prototype && matchMedia('(pointer:coarse)').matches, hapOn = () => ls.get('haptic') !== '0';
 function decorate(el) {
   if (!SWITCH || !hapOn()) return;
-  for (const b of el.querySelectorAll('button:not(:disabled)')) if (!b.querySelector('.hp') && !b.matches('.game,.minib') && !b.closest('.strip,.tabs,.grid,.heat')) {
+  for (const b of el.querySelectorAll('button:not(:disabled)')) if (!b.querySelector('.hp') && !b.matches('.game,.minib,.vrow,.les1,.mode,.goalc') && !b.closest('.strip,.tabs,.grid,.heat')) {
     const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.className = 'hp'; i.tabIndex = -1; i.setAttribute('aria-hidden', 'true'); b.append(i);
   }
 }
 const buzz = () => { if (!SWITCH && hapOn() && navigator.vibrate) try { navigator.vibrate(8); } catch (e) {} };
+
+/* Wischen ist kein Tippen: Bewegt sich der Finger oder rollt die Seite noch, wird der Knopf nicht ausgelöst */
+let touch = null, rolled = 0, block = 0;
+const lift = () => { if (touch && touch.hp) { const i = touch.hp; setTimeout(() => { i.disabled = false; }, 400); } if (touch && touch.moved) block = Date.now() + 400; touch = null; setTimeout(() => { if (!touch) document.body.classList.remove('scr'); }, 400); };
+const moved = () => { if (!touch || touch.moved) return; touch.moved = true; document.body.classList.add('scr'); if (touch.hp) touch.hp.disabled = true; };
+document.addEventListener('touchstart', e => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY, s: scrollY, moved: false, hp: e.target.matches && e.target.matches('.hp') ? e.target : null }; block = 0; if (e.touches.length > 1 || Date.now() - rolled < 70) moved(); else document.body.classList.remove('scr'); }, { passive: true, capture: true });
+document.addEventListener('touchmove', e => { const t = e.touches[0]; if (touch && (Math.hypot(t.clientX - touch.x, t.clientY - touch.y) > 9 || Math.abs(scrollY - touch.s) > 3)) moved(); }, { passive: true, capture: true });
+document.addEventListener('touchend', lift, { passive: true, capture: true }); document.addEventListener('touchcancel', () => { moved(); lift(); }, { passive: true, capture: true });
+addEventListener('scroll', () => { if (Date.now() - drawn > 250) rolled = Date.now(); if (touch && Math.abs(scrollY - touch.s) > 3) moved(); }, { passive: true });
+document.addEventListener('click', e => { if (touch && touch.moved || Date.now() < block) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+let drawn = 0;
 
 /* ---------- Anzeige: nur Geändertes austauschen, damit nichts springt ---------- */
 function morph(a, b) {
@@ -552,6 +611,7 @@ function paint(el, html, key_) { const t = document.createElement(el.nodeName); 
 /* ---------- Steuerung ---------- */
 const NAV = [['home', 'Start', I.home], ['train', 'Training', I.train], ['coach', 'Coach', I.coach], ['games', 'Partien', I.games], ['brain', 'Denken', I.eye]], GNAV = [['report', 'Report', I.bars], ['analysis', 'Analyse', I.board], ['insights', 'Insights', I.bulb]];
 function render() {
+  drawn = Date.now();
   charts.length = 0; const g = S.view === 'game', tb = $('tabs'), tx = tb ? tb.scrollLeft : 0, kk = [S.view, g ? S.tab + S.game.id : '', S.view === 'coach' ? S.rep : '', S.tr ? 1 : 0, S.view === 'open' ? (S.op ? S.op.line.id + S.op.tab : 'list' + S.of.fam) : '', S.brain && !S.brain.over ? 1 : 0].join('|'); document.body.dataset.v = S.view;
   $('nav').className = g ? 'g' : ''; paint($('nav'), g ? GNAV.map(([k, t, ic]) => `<button data-gt="${k}" ${k === S.tab ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('') : NAV.map(([k, t, ic]) => `<button data-v="${k}" ${k === (S.view === 'open' ? 'train' : S.view) ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('')); const fresh = kk !== shown;
   paint(main, V[S.view](), kk); shown = kk; if (g && S.tab === 'report' && D(S.game)) charts.push(['c-ev', evalChart(S.game, D(S.game))]); drawAll(); strip();
@@ -573,7 +633,7 @@ document.addEventListener('click', e => {
   else if (x.mode) keep(() => S.mode = x.mode); else if (x.day) keep(() => S.day = +x.day);
   else if (x.ts) keep(() => Object.assign(T, { side: x.ts, i: 0, m: '', p: '', r: '' })); else if (x.tk) keep(() => Object.assign(T, { cat: x.tk, i: 0, m: '', p: '', r: '' })); else if (x.tp) keep(() => T.i = Math.max(0, T.i + 4 * x.tp));
   else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
-  else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
+  else if (x.gt2) startTrain(x.gt2, null, +x.n); else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
   else if (x.opl) keep(() => S.op.plan += +x.opl); else if (x.os) keep(() => S.op.ply += +x.os); else if (x.op) keep(() => S.op.ply = +x.op); else if (x.ome) keep(() => { S.op.me = x.ome; drStart(); })
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) goPly(+x.ply); else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
@@ -586,8 +646,9 @@ document.addEventListener('click', e => {
     'b-stop': () => { S.q = []; S.total = S.done + (S.busy ? 1 : 0); S.paused = false; strip(); keep(() => {}); },
     'b-upd': async () => { if (!S.demo) await loadUser(S.me, S.months || 6); },
     'b-pause': () => { S.paused = !S.paused; if (!S.paused) { S.t0 = Date.now() - 1; S.total -= S.done; S.done = 0; work(); } strip(); },
-    'b-tq': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tq2': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tn': () => { S.tr.n++; loadPz(); render(); }, 'b-th': () => keep(() => { S.tr.hint = 1; }),
+    'b-tq': () => { const o = S.tr.only, gl = S.tr.goal; S.tr = null; if (gl) toGoal(); else if (o) open_(o, 0); else render(); }, 'b-tq2': () => { const o = S.tr.only, gl = S.tr.goal; S.tr = null; if (gl) toGoal(); else if (o) open_(o, 0); else render(); }, 'b-tn': () => { S.tr.n++; loadPz(); render(); }, 'b-th': () => keep(() => { S.tr.hint = 1; }),
     'b-ts': () => { const T = S.tr, u = T.pv; T.chess = new ChessLib.Chess(T.fen); T.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] === ' ' ? undefined : u[4] }); T.last = [u.slice(0, 2), u.slice(2, 4)]; T.state = 'done'; T.gave = true; T.msg = ''; render(); },
+    'b-gs': () => startGoal(), 'b-gn': () => startGoal(true),
     'b-omore': () => keep(() => S.of.n += 30), 'b-odue': () => { const Q = opDue(); S.op = { queue: Q.slice(1) }; opGo(Q[0]); drStart(); render(); scrollTo(0, 0); },
     'b-oq': () => { S.op = null; render(); scrollTo(0, 0); }, 'b-of': () => keep(() => S.op.flip = !S.op.flip), 'b-on': () => S.op.ply < S.op.rp.mv.length ? keep(() => S.op.ply++) : opTab(S.op.les ? 'mid' : 'drill'),
     'b-oh': () => keep(() => { const d = S.op.dr; d.hint = true; d.help++; d.bad = null; }), 'b-ol': () => { const O = S.op, d = O.dr; d.help++; d.msg = ''; drPlay(O, d); render(); drAuto(d); }, 'b-oa': () => keep(drStart),
