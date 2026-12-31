@@ -65,7 +65,7 @@ async function loadUser(name, months) {
     const all = Object.values(old.months).flat(); if (!all.length) return status('Für ' + name + ' wurden keine Partien gefunden.');
     old.name = name; await put('user:' + name.toLowerCase(), old); ls.set('user', name);
     const keep = S.me.toLowerCase() === name.toLowerCase() && { cls: S.cls, days: S.days }; await setGames(name, all); if (keep) Object.assign(S, keep);
-    S.months = months; ready(); enqueue(list().slice(0, 10)); render();
+    S.months = months; ready(); enqueue(list().slice(0, auto())); render();
   } catch (e) {
     if (e.http) status(`Chess.com antwortet gerade nicht (Fehler ${e.http}). Versuch es in einer Minute noch einmal.`);
     else { ls.set('user', name); show('settings'); status('Chess.com ist von hier aus nicht direkt erreichbar. Lade die Partien per Import.'); }
@@ -80,7 +80,7 @@ async function importText(t, name) {
   if (!me) me = Object.values(c).sort((a, b) => b.n - a.n)[0].name;
   const k = 'user:' + me.toLowerCase(), old = (await get(k)) || { months: {} }, seen = new Set(gs.map(g => g.id));
   old.months.import = gs.concat((old.months.import || []).filter(g => !seen.has(g.id))); old.name = me; await put(k, old); ls.set('user', me);
-  await setGames(me, Object.values(old.months).flat()); ready(); enqueue(list().slice(0, 10)); render(); scrollTo(0, 0); return null;
+  await setGames(me, Object.values(old.months).flat()); ready(); enqueue(list().slice(0, auto())); render(); scrollTo(0, 0); return null;
 }
 
 /* ---------- Engine ---------- */
@@ -139,12 +139,12 @@ function strip() {
 async function work() {
   if (S.running) return; S.running = true;
   while (S.q.length && !S.paused) {
-    const g = S.busy = S.q.shift(); strip();
+    const g = S.busy = S.q.shift(), t1 = Date.now(); strip();
     try { await analyse(g); } catch (e) {
       if (pool) pool.forEach(o => o.w.terminate()); pool = null; S.busy = null; S.q = []; S.running = false; strip();
       status('Die Analyse-Engine konnte nicht arbeiten. Lade die Seite neu oder nimm einen anderen Browser.'); if ($('ga')) $('ga').textContent = S.st; return;
     }
-    S.busy = null; S.done++; if (!S.games.includes(g)) continue; ready();
+    S.busy = null; S.done++; const sec = (Date.now() - t1) / 1000, old = +ls.get('per'); if (sec < 300) ls.set('per', (old ? old * .7 + sec * .3 : sec).toFixed(1)); if (!S.games.includes(g)) continue; ready();
     if (S.view === 'game') { if (S.game === g) render(); } else if (S.view === 'home' || S.view === 'coach' || S.view === 'games') { const a = document.activeElement; if (!a || !/INPUT|SELECT/.test(a.tagName) || a.type === 'checkbox') refresh(); }
   }
   S.running = false; strip();
@@ -190,7 +190,14 @@ const cl = s => s === 1 ? 'w' : s ? 'd' : 'l', le = s => s === 1 ? 'S' : s ? 'R'
 const accOf = (g, k) => g.acc && g.acc[k] != null ? g.acc[k] : D(g) ? D(g).acc[k] : null;
 const wdl = (w, d, l) => { const n = w + d + l || 1; return `<div class="bar"><i class="w" style="width:${w / n * 100}%"></i><i class="d" style="width:${d / n * 100}%"></i><i class="l" style="width:${l / n * 100}%"></i></div>`; };
 const rowGame = g => { const m = M(g), a = accOf(g, m.w ? 0 : 1); return `<button class="game" data-g="${esc(g.id)}"><i class="${cl(m.score)}">${le(m.score)}</i><span><strong>${esc(m.opp)}${m.oppElo ? ' (' + m.oppElo + ')' : ''}</strong><small>${m.w ? 'Weiß' : 'Schwarz'}, ${esc(C.opening(g).fam)}</small><small>${word(m.score)} ${m.score === .5 ? '' : HOW[g.how] || ''}, ${day(g.end)}</small></span><span><b>${a == null ? '–' : dec(a)}</b><small>${a == null ? (S.q.includes(g) || S.busy === g ? 'wartet' : 'offen') : 'Accuracy'}</small></span></button>`; };
-const anNote = L => { const n = L.filter(D).length, r = L.length - n; return r ? `<div class="card"><p><strong>${n} von ${L.length} Partien analysiert.</strong> Taktik, Blunder und Conversion zählen nur analysierte Partien.</p><button class="go wide" data-an="1">Alle ${r} übrigen analysieren</button></div>` : ''; };
+const open4 = L => L.filter(g => !D(g) && S.busy !== g && !S.q.includes(g));
+const want = r => { const v = ls.get('count') || '10'; return v === 'all' ? r : C.clamp(+v || 10, 1, Math.max(1, r)); }, auto = () => { const v = ls.get('auto'); return v == null ? 10 : +v; };
+const dur = n => { const p = +ls.get('per'); if (!p) return ''; const t = p * n; return `dauert etwa ${t < 90 ? Math.max(5, Math.ceil(t / 5) * 5) + ' Sekunden' : Math.round(t / 60) + ' Minuten'}`; };
+const goTxt = n => n === 1 ? '1 Partie analysieren' : n + ' Partien analysieren';
+const anNote = L => {
+  const n = L.filter(D).length, r = open4(L).length, q = L.length - n - r; if (n === L.length) return ''; const w = want(r), v = ls.get('count') || '10';
+  return `<div class="card" id="ancard"><h3>Partien analysieren</h3><p>${n} von ${L.length} sind fertig${q ? `, ${q} in Arbeit` : ''}. Taktik, Blunder und Conversion zählen nur analysierte Partien.</p>${r ? `<div class="picks">${[5, 10, 20, 50].filter(x => x < r).map(x => `<button data-cnt="${x}" aria-pressed="${v === String(x)}">${x}</button>`).join('')}<button data-cnt="all" aria-pressed="${v === 'all' || w === r}">Alle ${r}</button></div><div class="step"><button data-inc="-1" aria-label="Eine weniger" ${w > 1 ? '' : 'disabled'}>−</button><input id="i-cnt" type="number" inputmode="numeric" min="1" max="${r}" value="${w}" aria-label="Anzahl der Partien"><button data-inc="1" aria-label="Eine mehr" ${w < r ? '' : 'disabled'}>+</button></div><button class="go wide" id="b-an">${goTxt(w)}</button><p class="mut small" id="an-t">Neueste zuerst${dur(w) ? ', ' + dur(w) : ''}.</p>` : ''}</div>`;
+};
 const empty = t => `<p class="mut">${t}</p>`;
 const plyBtn = (g, i, t, c) => `<button class="chip ${c}" data-g="${esc(g.id)}" data-p="${i}">${t}</button>`;
 const opRow = o => `<div class="op"><span><strong>${esc(o.fam)}</strong><strong>${pct(o.score)}</strong></span>${wdl(o.win, o.draw, o.loss)}<span class="small mut"><span>${o.w ? 'mit Weiß' : 'mit Schwarz'}, ${o.n} ${o.n === 1 ? 'Partie' : 'Partien'}: ${o.win} S, ${o.draw} R, ${o.loss} N</span><span>${o.acc == null ? '' : 'Acc. ' + dec(o.acc)}</span></span></div>`;
@@ -282,11 +289,11 @@ const V = {
   },
   games() {
     const L = list().filter(g => (!S.find || (M(g).opp + ' ' + C.opening(g).fam).toLowerCase().includes(S.find.toLowerCase())) && (!S.res || cl(M(g).score) === S.res));
-    return `<h1>Partien</h1>${filters()}<div class="filters"><input id="q" type="search" placeholder="Gegner oder Eröffnung" aria-label="Suchen" value="${esc(S.find)}">${sel('s-res', 'Ergebnis', [['', 'Alle'], ['w', 'Siege'], ['l', 'Niederlagen'], ['d', 'Remis']], S.res)}</div><section class="card" id="gl">${gameList(L)}</section>${anNote(list())}`;
+    return `<h1>Partien</h1>${filters()}${anNote(list())}<div class="filters"><input id="q" type="search" placeholder="Gegner oder Eröffnung" aria-label="Suchen" value="${esc(S.find)}">${sel('s-res', 'Ergebnis', [['', 'Alle'], ['w', 'Siege'], ['l', 'Niederlagen'], ['d', 'Remis']], S.res)}</div><section class="card" id="gl">${gameList(L)}</section>`;
   },
   settings() {
     const u = S.demo ? S.typed || ls.get('user') || '' : S.me, t = new Date(), ms = [0, 1, 2, 3, 4, 5].map(i => new Date(t.getFullYear(), t.getMonth() - i, 1));
-    return `<p><button id="b-back">‹ Zurück</button></p><h1>Einstellungen</h1><p id="status" class="small mut" role="status">${esc(S.st || '')}</p><section class="card"><h3>Analyse und Brett</h3><label>Analysetiefe ${sel('s-lev', 'Analysetiefe', [['fast', 'Schnell'], ['std', 'Standard'], ['deep', 'Gründlich, dauert länger']], ls.get('level') || 'std')}</label><label>Brettfarbe ${sel('s-th', 'Brettfarbe', [['blue', 'Blau'], ['grey', 'Grau'], ['green', 'Grün'], ['wood', 'Holz']], theme())}</label><label>Haptik ${sel('s-hap', 'Haptik', [['1', 'An'], ['0', 'Aus']], hapOn() ? '1' : '0')}</label><p class="small mut">Die Tiefe gilt für neue Analysen. Alles bleibt in diesem Browser gespeichert.</p>${S.demo ? '' : '<button class="wide" id="b-more">Ältere Partien von Chess.com laden</button>'}</section>
+    return `<p><button id="b-back">‹ Zurück</button></p><h1>Einstellungen</h1><p id="status" class="small mut" role="status">${esc(S.st || '')}</p><section class="card"><h3>Analyse und Brett</h3><label>Analysetiefe ${sel('s-lev', 'Analysetiefe', [['fast', 'Schnell'], ['std', 'Standard'], ['deep', 'Gründlich, dauert länger']], ls.get('level') || 'std')}</label><label>Automatisch beim Laden analysieren ${sel('s-auto', 'Automatisch analysieren', [[0, 'Keine'], [5, 'Die 5 neuesten'], [10, 'Die 10 neuesten'], [20, 'Die 20 neuesten'], [50, 'Die 50 neuesten']], auto())}</label><label>Brettfarbe ${sel('s-th', 'Brettfarbe', [['blue', 'Blau'], ['grey', 'Grau'], ['green', 'Grün'], ['wood', 'Holz']], theme())}</label><label>Haptik ${sel('s-hap', 'Haptik', [['1', 'An'], ['0', 'Aus']], hapOn() ? '1' : '0')}</label><p class="small mut">Die Tiefe gilt für neue Analysen. Alles bleibt in diesem Browser gespeichert.</p>${S.demo ? '' : '<button class="wide" id="b-more">Ältere Partien von Chess.com laden</button>'}</section>
     <section class="card"><h3>Partien importieren</h3><p>Falls das Laden über den Namen nicht klappt, zum Beispiel in der Claude-Ansicht:</p>${u ? `<p>1. Monat von <strong>${esc(u)}</strong> herunterladen</p><div class="months">${ms.map(d => `<a class="btn" target="_blank" rel="noopener" href="${API}${encodeURIComponent(u.toLowerCase())}/games/${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, 0)}/pgn">${d.toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })}</a>`).join('')}</div>` : '<p>Gib zuerst auf der Startseite deinen Namen ein und tippe auf Laden.</p>'}<p>2. Dateien auswählen</p><p><input type="file" id="i-file" multiple aria-label="PGN-Dateien"></p><p>Oder PGN einfügen</p><p><textarea id="i-pgn" rows="4" aria-label="PGN-Text"></textarea></p><button class="go wide" id="b-paste">Text importieren</button><p id="imp-msg" role="alert"></p></section>
     <section class="small mut"><p>Zugnoten, Accuracy und geschätzte Elo sind eigene Berechnungen und weichen von Chess.com ab. Diese App gehört weder zu Chess.com noch zu Chessigma.</p><p>Stockfish 10 (<a href="https://github.com/niklasf/stockfish.js">GPLv3, Quellcode</a>), chess.js (BSD), Eröffnungsnamen von Lichess (CC0), Figuren von Colin M.L. Burnett (GPLv2+), Schriften Onest, Syne und JetBrains Mono (OFL).</p></section>`;
   },
@@ -481,6 +488,7 @@ function render() {
   if (fresh && $('tabs')) $('tabs').scrollLeft = tx; const b = g && $('p' + S.ply), m = $('mv'); if (b) m.scrollTo({ left: b.offsetLeft - (m.clientWidth - b.offsetWidth) / 2, behavior: fresh || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); else if (m) m.scrollLeft = 0;
 }
 function show(v) { if (v === 'settings' && S.view !== 'settings') { S.back = [S.view, scrollY]; } if (v === 'train' && S.view === 'train') S.tr = null; S.view = v; S.page = 40; render(); scrollTo(0, 0); }
+function setCount() { const f = $('i-cnt'); if (f) f.value = want(open4(list()).length); render(); }
 async function share() {
   const L = list(), t = `${S.me} auf Chess.com: Rating ${L.map(g => M(g).elo).find(Boolean) || '–'}, Winrate ${pct(winr(L))} aus ${L.length} Partien, Accuracy ${dec(C.avg(L.map(g => accOf(g, K(g))).filter(x => x != null)))}.`, b = $('b-share');
   try { if (navigator.share) await navigator.share({ text: t }); else throw 0; } catch (e) { if (e && e.name === 'AbortError') return; try { await navigator.clipboard.writeText(t); b.textContent = 'Kopiert'; } catch (x) { status(t); } }
@@ -494,7 +502,7 @@ document.addEventListener('click', e => {
   else if (x.rep) { S.rep = x.rep; S.view = 'coach'; render(); scrollTo(0, 0); const a = document.querySelector('#tabs [aria-pressed=true]'); if (a) $('tabs').scrollLeft = a.offsetLeft - 60; }
   else if (x.mode) keep(() => S.mode = x.mode); else if (x.day) keep(() => S.day = +x.day);
   else if (x.ts) keep(() => Object.assign(T, { side: x.ts, i: 0, m: '', p: '', r: '' })); else if (x.tk) keep(() => Object.assign(T, { cat: x.tk, i: 0, m: '', p: '', r: '' })); else if (x.tp) keep(() => T.i = Math.max(0, T.i + 4 * x.tp));
-  else if (x.an) { S.paused = false; enqueue(list().filter(g => !D(g))); b.disabled = true; b.textContent = 'Läuft im Hintergrund'; }
+  else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) goPly(+x.ply); else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => S.best = !S.best), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
@@ -502,7 +510,9 @@ document.addEventListener('click', e => {
     'b-key': () => { const d = D(S.game), i = d.cls.findIndex((c, j) => j >= S.ply && ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'].includes(c)); goPly(i < 0 ? RP.mv.length : i + 1); },
     'b-back': () => { let y = S.y || 0; if (S.view === 'settings') [S.view, y] = S.back || ['home', 0]; else S.view = S.from; if (S.view === 'game' && !S.game) S.view = 'home'; render(); scrollTo(0, y); },
     'b-learn': () => startTrain('err', S.game), 'b-page': () => keep(() => S.page += 40), 'b-share': share, 'b-more': () => loadUser(S.me, (S.months || 6) * 3), 'b-paste': () => doImport([$('i-pgn').value]),
-    'b-upd': async () => { S.paused = false; if (!S.demo) await loadUser(S.me, S.months || 6); if (S.view === 'coach') enqueue(list().filter(g => !D(g))); },
+    'b-an': () => { const o = open4(list()); S.paused = false; enqueue(o.slice(0, want(o.length))); S.running || work(); keep(() => {}); },
+    'b-stop': () => { S.q = []; S.total = S.done + (S.busy ? 1 : 0); S.paused = false; strip(); keep(() => {}); },
+    'b-upd': async () => { if (!S.demo) await loadUser(S.me, S.months || 6); },
     'b-pause': () => { S.paused = !S.paused; if (!S.paused) { S.t0 = Date.now() - 1; S.total -= S.done; S.done = 0; work(); } strip(); },
     'b-tq': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tq2': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tn': () => { S.tr.n++; loadPz(); render(); }, 'b-th': () => keep(() => { S.tr.hint = 1; }),
     'b-ts': () => { const T = S.tr, u = T.pv; T.chess = new ChessLib.Chess(T.fen); T.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] === ' ' ? undefined : u[4] }); T.last = [u.slice(0, 2), u.slice(2, 4)]; T.state = 'done'; T.gave = true; T.msg = ''; render(); },
@@ -518,11 +528,12 @@ function tapBoard(sv, e) {
 async function doImport(ts) { const r = await importText(ts.join('\n\n'), S.demo ? (S.typed || ls.get('user') || '') : S.me); if (r && $('imp-msg')) $('imp-msg').textContent = r; }
 document.addEventListener('change', async e => {
   const t = e.target, T = S.tc;
+  if (t.id === 'i-cnt') return setCount(); if (t.id === 's-auto') return ls.set('auto', t.value);
   if (t.id === 's-cls') keep(() => { S.cls = t.value; T.i = 0; if (!list().length) S.days = 0; }); else if (t.id === 's-days') keep(() => { S.days = +t.value; T.i = 0; }); else if (t.id === 's-res') keep(() => S.res = t.value); else if (t.id === 's-lev') ls.set('level', t.value); else if (t.id === 's-th') ls.set('theme', t.value); else if (t.id === 's-hap') { ls.set('haptic', t.value); shown = ''; document.querySelectorAll('.hp').forEach(x => x.remove()); render(); }
   else if (/^t-[mpr]$/.test(t.id)) keep(() => { T[t.id[2]] = t.value; T.i = 0; });
   else if (t.id === 'i-file') { const tx = await Promise.all([...t.files].map(f => f.text())); const js = tx.map(x => { try { return JSON.parse(x).games || []; } catch (e) { return null; } }); if (js.every(Boolean) && js.length) doImport([JSON.stringify({ games: js.flat() })]); else doImport(tx); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-user') S.typed = e.target.value; });
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-cnt') { const r = open4(list()).length, v = parseInt(e.target.value); if (v > 0) { ls.set('count', v); $('b-an').textContent = goTxt(want(r)); document.querySelectorAll('[data-cnt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cnt === 'all' ? want(r) === r : +x.dataset.cnt === v)); $('an-t').textContent = `Neueste zuerst${dur(want(r)) ? ', ' + dur(want(r)) : ''}.`; } } else if (e.target.id === 'i-user') S.typed = e.target.value; });
 document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.key === 'ArrowLeft') goPly(S.ply - 1); if (e.key === 'ArrowRight') goPly(S.ply + 1); } });
 document.addEventListener('submit', e => { e.preventDefault(); const v = $('i-user').value; $('i-user').blur(); loadUser(v, 6); });
 
@@ -532,6 +543,6 @@ decorate($('strip'));
   const u = ls.get('user'), old = u ? await get('user:' + u.toLowerCase()) : null;
   if (old) { await setGames(old.name || u, Object.values(old.months).flat()); S.months = Math.max(6, Object.keys(old.months).filter(k => k !== 'import').length); }
   else { const gs = C.parseMany(DEMO.pgn); gs.forEach((g, i) => S.an.set(g.id, { raw: DEMO.raw[i], d: C.derive(g, DEMO.raw[i]) })); await setGames('Demo-Konto', gs, true); }
-  ready(); render(); if (old) enqueue(list().slice(0, 10));
+  ready(); render(); if (old) enqueue(list().slice(0, auto()));
 })();
 }
