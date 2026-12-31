@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Schach-Analyse</title>
+<meta name="claude:search" content="Schach-Analyse für Chess.com-Partien: Benutzername eingeben oder PGN importieren, Partien mit Stockfish prüfen und Züge von Brillant bis Blunder sehen. Zeigt Elo-Verlauf, Winrate, Accuracy, Taktiksammlung und Reports zu Eröffnung, Blunder, Taktik, Conversion und Uhr. Auberginefarbene Schach-App fürs Handy, ähnlich einem Game Review.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#19111d);--ink:light-dark(#22142a,#f4ecf7);--mut:light-dark(#6b5a74,#b5a3be);--soft:light-dark(#f3ecf6,#271a2d);--line:light-dark(#dccfe2,#43304c);--deep:#3d1f4b;--lt:#eee3f2;--dk:#8b68a0;--acc:#ffd43b;--win:#2c9a57;--loss:#d33c30;--draw:light-dark(#9a8ea0,#85788c);--p:light-dark(#6d3f86,#c79be0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+header{background:var(--deep);color:#fff;padding:18px max(16px,calc(50vw - 560px)) 0}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:750;font-stretch:88%}
+h2{font-size:26px;line-height:1.1;margin:0 0 4px;font-weight:750;font-stretch:85%}
+h3{font-size:18px;line-height:1.2;margin:0 0 8px;font-weight:700}
+p{margin:0 0 12px;max-width:68ch}.mut{color:var(--mut)}small,.small{font-size:14px}
+main{padding:24px max(16px,calc(50vw - 560px)) 110px}
+section{margin-bottom:40px}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select,.btn{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:8px 14px;cursor:pointer}
+input,textarea{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:8px 12px;width:100%;font-size:16px}
+.go,.btn.go{background:var(--acc);border-color:var(--acc);color:#22142a;font-weight:700}
+:focus-visible{outline:3px solid var(--p);outline-offset:2px}header :focus-visible{outline-color:var(--acc)}
+a{color:var(--p)}
+form.user{display:flex;gap:8px;margin:14px 0 8px}form.user input{background:#fff;color:#22142a;border:0;flex:1}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.top button{background:none;border-color:#8b68a0;color:#fff}
+#status{min-height:24px;font-size:14px;color:#e9dbef;padding-bottom:10px;overflow-wrap:anywhere}
+.filters{display:flex;gap:8px;padding-bottom:14px}.filters select{flex:1;background:#54306a;color:#fff;border-color:#8b68a0}
+.prog{height:6px;background:#54306a;margin:0 calc(-1*max(16px,50vw - 560px))}.prog i{display:block;height:100%;background:var(--acc);width:0}
+nav{position:fixed;inset:auto 0 0;background:var(--deep);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom,0);z-index:5}
+nav button{flex:1;max-width:190px;background:none;border:0;border-radius:0;color:#d9c6e2;min-height:58px;padding:6px 2px;font-size:14px;border-top:4px solid transparent}
+nav [aria-current=page]{color:#fff;font-weight:700;border-top-color:var(--acc)}
+.elo{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.elo b{font-size:60px;line-height:1;font-weight:800;font-stretch:78%}
+.up{color:light-dark(#1d7a42,#5fce8b)}.down{color:light-dark(#b92d22,#ff8b7f)}
+svg.ch{display:block;width:100%;height:220px;overflow:visible;touch-action:pan-y}svg.ch text{font-size:13px;fill:var(--mut)}
+.tip{min-height:22px;font-size:14px;color:var(--mut)}
+.wr{display:grid;gap:14px}.wr>div>span{display:flex;justify-content:space-between;gap:8px}.wr b{font-size:20px}
+.bar{display:flex;height:22px;border-radius:4px;overflow:hidden;background:var(--soft)}.bar i{display:block;height:100%}
+.w{background:var(--win)}.l{background:var(--loss)}.d{background:var(--draw)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+.grid button{border:0;border-radius:4px;color:#fff;padding:0;font-weight:700;font-size:15px}
+.cols{display:grid;gap:40px 48px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.rows{border-top:1px solid var(--line)}.rows>*{border-bottom:1px solid var(--line)}
+.sk{display:grid;grid-template-columns:1fr auto;padding:10px 0}.sk b{font-size:26px;font-stretch:82%;line-height:1.1;grid-row:span 2;align-self:center}.sk small{color:var(--mut)}
+.game{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:10px 0;background:none}
+.game>i{font-style:normal;color:#fff;font-weight:800;height:44px;border-radius:6px;display:grid;place-items:center}
+.game strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.game small{color:var(--mut);display:block;line-height:1.35}
+.game>span:last-child{text-align:right}.game>span b{font-size:20px}
+.op{padding:12px 0}.op>span{display:flex;justify-content:space-between;gap:10px}.op .bar{height:10px;margin:6px 0}
+.seg{display:flex;gap:6px;overflow-x:auto;margin-bottom:20px;padding-bottom:4px}.seg button{flex:none}.seg [aria-pressed=true]{background:var(--deep);color:#fff;border-color:var(--deep);font-weight:700}
+.tac{padding:12px 0}.tac summary{display:grid;grid-template-columns:1fr repeat(3,68px);align-items:center;cursor:pointer;list-style:none;gap:4px;min-height:44px}.tac summary::-webkit-details-marker{display:none}.tac summary b{text-align:center;font-size:18px}
+.th{display:grid;grid-template-columns:1fr repeat(3,68px);gap:4px;font-size:13px;color:var(--mut);padding:6px 0;text-align:center}.th :first-child{text-align:left}
+.tac .list{display:flex;flex-wrap:wrap;gap:6px;padding-top:8px}.tac .list button{font-size:14px;padding:6px 10px;border-left:6px solid}
+.f{border-left-color:var(--win)!important}.m{border-left-color:#e0a100!important}.a{border-left-color:var(--loss)!important}
+.big{display:flex;flex-wrap:wrap;gap:12px 36px;margin:14px 0 20px}.big div{font-size:14px;color:var(--mut)}.big b{display:block;font-size:38px;line-height:1.05;color:var(--ink);font-stretch:80%;font-weight:800}
+.hb{display:grid;grid-template-columns:minmax(0,130px) 1fr 52px;gap:10px;align-items:center;padding:5px 0;font-size:15px}.hb>i{display:block;height:20px;background:var(--p);border-radius:0 3px 3px 0;min-width:2px}.hb b{text-align:right}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin:6px 0}.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px}
+.note{background:var(--soft);padding:16px;border-radius:8px}.note :last-child{margin-bottom:0}
+.review{display:grid;gap:20px 40px;align-items:start}
+.pl{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-weight:600}.pl span:last-child{color:var(--mut);font-weight:400;white-space:nowrap}
+.bw{display:grid;grid-template-columns:16px 1fr;gap:6px}.ev{background:#241a29;position:relative;border-radius:3px;overflow:hidden;border:1px solid var(--line)}.ev i{position:absolute;inset:auto 0 0;background:#fff;transition:height .2s}.ev.flip i{inset:0 0 auto}
+#bd{width:100%;display:block;touch-action:manipulation}
+.ctl{display:flex;gap:6px;margin:10px 0}.ctl button{flex:1;font-size:20px}
+.say{min-height:76px;background:var(--soft);border-radius:8px;padding:10px 14px}.say b{display:flex;gap:8px;align-items:center}
+.mk{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;color:#fff;font-size:13px;font-weight:800;padding:0 4px;font-style:normal;flex:none}
+.mv{display:grid;grid-template-columns:36px 1fr 1fr;max-height:330px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;position:relative}.mv span{color:var(--mut);padding:10px 4px;font-size:14px}.mv button{border:0;display:flex;gap:6px;align-items:center;padding:4px 6px;background:none}.mv .on{background:var(--lt);color:#22142a}
+.cnt{display:grid;grid-template-columns:40px 1fr 40px;text-align:center;row-gap:4px}.cnt span{display:flex;gap:8px;align-items:center;justify-content:center}.cnt b.z{opacity:.35}
+.les{padding:12px 0}.les p{margin:0 0 6px}
+@media(min-width:860px){.review{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}h2{font-size:32px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Schach-Analyse</h1><button id="b-imp" type="button">Import</button></div>
+  <form class="user" id="f-user"><input id="i-user" aria-label="Chess.com-Benutzername" placeholder="Chess.com-Benutzername" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><button class="go">Laden</button></form>
+  <div id="status" role="status">Wird geladen …</div>
+  <div class="filters"><select id="s-cls" aria-label="Bedenkzeit"></select><select id="s-n" aria-label="Zeitraum"><option value="30">Letzte 30</option><option value="100" selected>Letzte 100</option><option value="300">Letzte 300</option><option value="99999">Alle</option></select></div>
+  <div class="prog"><i id="prog"></i></div>
+</header>
+<main id="main"></main>
+<nav id="nav" aria-label="Bereiche"></nav>
+<script src="chess.js"></script>
+<script src="openings.js"></script>
+<script src="pieces.js"></script>
+<script src="core.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+<script src="engine.js" async></script>
+</body>
+</html>
