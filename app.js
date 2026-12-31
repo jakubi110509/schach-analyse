@@ -16,7 +16,7 @@ const get = async k => mem.has(k) ? mem.get(k) : kv('readonly', s => s.get(k));
 
 /* ---------- Zustand ---------- */
 const S = { me: '', games: [], an: new Map(), demo: false, view: 'home', rep: 'over', cls: '', days: 90, page: 40, game: null, tab: 'report', ply: 0, flip: false, from: 'home', q: [], busy: null, paused: false, total: 0, done: 0, find: '', res: '', mode: 'est', all: false, long: false, best: false,
-  tc: { side: 'found', cat: 't', m: '', p: '', r: '', i: 0 }, day: null, tr: null, brain: null };
+  tc: { side: 'found', cat: 't', m: '', p: '', r: '', i: 0 }, day: null, tr: null, brain: null, op: null, of: { side: '', sh: '', q: '', n: 12, fam: '' } };
 const D = g => { const a = S.an.get(g.id); return a ? a.d : null; };
 const M = g => C.mine(g, S.me), K = g => M(g).w ? 0 : 1;
 const status = t => { S.st = t; if ($('status')) $('status').textContent = t; };
@@ -93,7 +93,7 @@ async function getPool() {
     const w = new Worker(url), o = { cb: null, out: [], w }; const to = setTimeout(() => rej(new Error('timeout')), 30000);
     w.onerror = e => { clearTimeout(to); rej(new Error(e.message)); if (o.fail) o.fail(new Error(e.message)); };
     w.onmessage = e => { const s = String(e.data); if (s === 'readyok') { clearTimeout(to); return res(o); } if (s.startsWith('info')) o.out.push(s); else if (s.startsWith('bestmove') && o.cb) o.cb(); };
-    for (const c of ['uci', 'setoption name MultiPV value 2', 'isready']) w.postMessage(c);
+    for (const c of ['uci', 'setoption name MultiPV value 2', 'setoption name Contempt value 0', 'isready']) w.postMessage(c);
   });
   return pool = await Promise.all(Array.from({ length: n }, mkw));
 }
@@ -110,7 +110,7 @@ const rawEval = (o, fen, nodes) => new Promise((res, rej) => {
 });
 const NODES = { fast: 25000, std: 70000, deep: 300000 };
 async function analyse(g) {
-  const p = await getPool(), rp = C.replay(g), n = rp.fens.length, raw = { e: Array(n), p: Array(n).fill(''), s: Array(n).fill(null) }; let next = 0, fin = 0;
+  const p = await getPool(), rp = C.replay(g), n = rp.fens.length, raw = { e: Array(n), p: Array(n).fill(''), s: Array(n).fill(null), v: 2 }; let next = 0, fin = 0;
   if (rp.end != null) raw.e[n - 1] = rp.end;
   const lim = rp.end != null ? n - 1 : n, nodes = NODES[ls.get('level')] || NODES.std;
   await Promise.all(p.map(async o => {
@@ -200,7 +200,7 @@ const anNote = L => {
 };
 const empty = t => `<p class="mut">${t}</p>`;
 const plyBtn = (g, i, t, c) => `<button class="chip ${c}" data-g="${esc(g.id)}" data-p="${i}">${t}</button>`;
-const opRow = o => `<div class="op"><span><strong>${esc(o.fam)}</strong><strong>${pct(o.score)}</strong></span>${wdl(o.win, o.draw, o.loss)}<span class="small mut"><span>${o.w ? 'mit Weiß' : 'mit Schwarz'}, ${o.n} ${o.n === 1 ? 'Partie' : 'Partien'}: ${o.win} S, ${o.draw} R, ${o.loss} N</span><span>${o.acc == null ? '' : 'Acc. ' + dec(o.acc)}</span></span></div>`;
+const opRow = o => `<div class="op"><span><strong>${esc(o.fam)}</strong><strong>${pct(o.score)}</strong></span>${wdl(o.win, o.draw, o.loss)}<span class="small mut"><span>${o.w ? 'mit Weiß' : 'mit Schwarz'}, ${o.n} ${o.n === 1 ? 'Partie' : 'Partien'}: ${o.win} S, ${o.draw} R, ${o.loss} N</span><span>${o.acc == null ? '' : 'Acc. ' + dec(o.acc)}</span></span>${(l => l ? `<button class="lb" data-ol="${l.id}" data-oc="${o.w ? 'w' : 'b'}">Lernen: ${esc(l.name)}</button>` : '')(o.games && o.games[0] && Book.pick(C.opening(o.games[0]).name))}</div>`;
 const delta = (x, u = '') => x == null ? '' : `<span class="delta ${x < 0 ? 'neg' : ''}">${x > 0 ? '▲ +' : x < 0 ? '▼ −' : '±'}${Math.abs(x)}${u}</span>`;
 const talk = (h, x = '', c = '') => `<div class="talk ${c}">${Art.owl}<div class="bubble">${h}${x}</div></div>`;
 const winr = L => L.length ? L.filter(g => M(g).score === 1).length / L.length : null;
@@ -297,7 +297,7 @@ const V = {
     <section class="card"><h3>Partien importieren</h3><p>Falls das Laden über den Namen nicht klappt, zum Beispiel in der Claude-Ansicht:</p>${u ? `<p>1. Monat von <strong>${esc(u)}</strong> herunterladen</p><div class="months">${ms.map(d => `<a class="btn" target="_blank" rel="noopener" href="${API}${encodeURIComponent(u.toLowerCase())}/games/${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, 0)}/pgn">${d.toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })}</a>`).join('')}</div>` : '<p>Gib zuerst auf der Startseite deinen Namen ein und tippe auf Laden.</p>'}<p>2. Dateien auswählen</p><p><input type="file" id="i-file" multiple aria-label="PGN-Dateien"></p><p>Oder PGN einfügen</p><p><textarea id="i-pgn" rows="4" aria-label="PGN-Text"></textarea></p><button class="go wide" id="b-paste">Text importieren</button><p id="imp-msg" role="alert"></p></section>
     <section class="small mut"><p>Zugnoten, Accuracy und geschätzte Elo sind eigene Berechnungen und weichen von Chess.com ab. Diese App gehört weder zu Chess.com noch zu Chessigma.</p><p>Stockfish 10 (<a href="https://github.com/niklasf/stockfish.js">GPLv3, Quellcode</a>), chess.js (BSD), Eröffnungsnamen von Lichess (CC0), Figuren von Colin M.L. Burnett (GPLv2+), Schriften Onest, Syne und JetBrains Mono (OFL).</p></section>`;
   },
-  game: gameView, train: trainView, brain: brainView
+  game: gameView, train: trainView, brain: brainView, open: openView
 };
 const gameList = L => (L.length ? L.slice(0, S.page).map(rowGame).join('') : empty('Keine passenden Partien.')) + (L.length > S.page ? `<p><button class="wide" id="b-page">Mehr anzeigen (${L.length - S.page})</button></p>` : '');
 const REP = {
@@ -414,7 +414,7 @@ function loadPz() { const T = S.tr, x = T.list[T.n]; T.state = 'play'; T.sel = n
 function trainView() {
   const T = S.tr; if (!T) {
     const k = [['err', 'Aus Fehlern lernen', 'Finde den besseren Zug an der Stelle, an der du danebenlagst.', I.target], ['tac', 'Verpasste Taktiken', 'Gabeln, Fesselungen und hängendes Material aus deinen Partien.', I.puzzle], ['mate', 'Verpasste Matts', 'Hier hattest du ein Matt in höchstens sechs Zügen.', I.mate]], s = solved();
-    return `<h1>Training</h1>${talk('<p>Die besten Aufgaben kommen aus deinen eigenen Partien.</p>')}${k.map(([a, t, x, ic]) => { const P = puzzles(a), n = P.filter(p => !s.has(p.g.id + '#' + p.i)).length; return `<button class="mode" data-tr="${a}" ${n ? '' : 'disabled'}>${ic}<span><b>${t}</b><small class="mut">${x}</small></span><span class="pill mono">${n}</span></button>`; }).join('')}<p class="mut small">Gelöste Aufgaben verschwinden aus der Zahl.</p>${s.size ? '<button id="b-reset">Gelöste zurücksetzen</button>' : ''}${anNote(list())}`;
+    const od = opDue().length; return `<h1>Training</h1>${talk('<p>Die besten Aufgaben kommen aus deinen eigenen Partien.</p>')}<button class="mode" data-v="open">${I.book}<span><b>Eröffnungstrainer</b><small class="mut">Ideen, Züge und Pläne fürs Mittelspiel.${od ? ` ${od} zum Wiederholen.` : ''}</small></span><span class="pill mono">${od || Book.L.length}</span></button>${k.map(([a, t, x, ic]) => { const P = puzzles(a), n = P.filter(p => !s.has(p.g.id + '#' + p.i)).length; return `<button class="mode" data-tr="${a}" ${n ? '' : 'disabled'}>${ic}<span><b>${t}</b><small class="mut">${x}</small></span><span class="pill mono">${n}</span></button>`; }).join('')}<p class="mut small">Gelöste Aufgaben verschwinden aus der Zahl.</p>${s.size ? '<button id="b-reset">Gelöste zurücksetzen</button>' : ''}${anNote(list())}`;
   }
   const back = `<p><button id="b-tq">‹ Beenden</button></p>`, x = T.list[T.n]; if (!x) return `${back}${talk(`<h3>Fertig!</h3><p>${T.ok} von ${T.list.length} auf Anhieb gelöst.</p><button class="go wide" id="b-tq2">Zurück</button>`)}`;
   const w = T.fen.split(' ')[1] === 'w', best = C.deSan(C.pvSan(T.fen, T.pv, 1)[0] || ''), o = { flip: !w, theme: theme() };
@@ -435,6 +435,76 @@ async function trainMove(from, to) {
   else { T.state = 'play'; T.fail = true; T.msg = `${C.deSan(mv.san)} ist nicht gut genug. Versuch es noch einmal.`; if (S.view === 'train') render(); setTimeout(() => { if (S.tr === T && T.state === 'play' && T.last) { T.chess = new ChessLib.Chess(T.fen); T.last = null; if (S.view === 'train') render(); } }, 700); return true; }
   if (S.view === 'train') render(); return true;
 }
+
+/* ---------- Eröffnungstrainer ---------- */
+const opGet = () => { try { return JSON.parse(ls.get('op') || '{}'); } catch (e) { return {}; } };
+const opDue = () => Object.entries(opGet()).filter(([k, v]) => v.t <= Date.now() && Book.byId(k)).map(x => x[0]);
+const deName = n => { const i = n.indexOf(':'); return i < 0 ? C.famDe(n) : C.famDe(n.slice(0, i)) + n.slice(i); };
+const vsWhat = o => o.side === 'w' ? 'Für Weiß' : o.lines[0].san[0] === 'e4' ? 'Gegen 1. e4' : 'Gegen 1. d4';
+const known = (o, P) => o.lines.filter(l => P[l.id] && P[l.id].b).length;
+const lesRow = (o, P) => { const k = known(o, P), f = o.endFen = o.endFen || Book.replay(o.lines[0].san).fens.pop(); return `<button class="les1" data-ol="${o.id}"><svg class="board" viewBox="0 0 360 360" aria-hidden="true">${Art.board(f, { mini: 1, flip: o.side === 'b', theme: theme() })}</svg><span><strong>${esc(o.name)}</strong><small>${vsWhat(o)}, ${esc(o.style.toLowerCase())}</small><small class="${k ? 'up' : ''}">${k ? `${k} von ${o.lines.length} Varianten gekonnt` : o.lines.length === 1 ? '1 Variante' : o.lines.length + ' Varianten'}</small></span></button>`; };
+const libRow = (v, P) => `<button class="vrow" data-ov="${esc(v.id)}"><span>${esc(deName(v.name))}<small class="mono">${esc(v.san.slice(0, 10).map(C.deSan).join(' '))}${v.san.length > 10 ? ' …' : ''}</small></span><em class="${P[v.id] && P[v.id].b ? 'up' : ''}">${P[v.id] && P[v.id].b ? 'gekonnt' : Math.ceil(v.san.length / 2) + (v.san.length > 2 ? ' Züge' : ' Zug')}</em></button>`;
+function opList() {
+  const F = S.of, P = opGet(), q = F.q.trim().toLowerCase(), W = q.split(/\s+/).filter(Boolean), hit = t => W.every(w => t.includes(w));
+  const A = F.fam ? [] : Book.L.filter(o => (!F.side || (F.side === 'w' ? o.side === 'w' : o.side === 'b' && o.lines[0].san[0] === F.side)) && (!F.sh || (F.sh === '1' ? o.sharp < 3 : F.sh === '3' ? o.sharp === 3 : o.sharp > 3)) && (!q || hit((o.name + ' ' + o.fams.join(' ') + ' ' + o.style + ' ' + o.lines.map(l => l.name).join(' ')).toLowerCase())));
+  const V = q || F.fam ? Book.LIB.filter(v => (!F.fam || (v.les && v.les.id === F.fam)) && (!q || hit((v.name + ' ' + deName(v.name)).toLowerCase()))) : [], n = F.n;
+  return `${A.slice(0, n).map(o => lesRow(o, P)).join('')}${V.length ? `<section class="card"><h3>${V.length === 1 ? '1 Variante' : V.length + ' Varianten'} in der Sammlung</h3>${V.slice(0, n).map(v => libRow(v, P)).join('')}</section>` : ''}${!A.length && !V.length ? empty('Nichts gefunden. Die Variantennamen sind englisch, zum Beispiel „Fried Liver“.') : ''}${A.length > n || V.length > n ? '<button class="wide" id="b-omore">Mehr anzeigen</button>' : ''}`;
+}
+function myOpenings() {
+  const m = new Map(); for (const g of list()) { const o = Book.pick(C.opening(g).name); if (!o) continue; const w = M(g).w, k = o.id + (w ? 'w' : 'b'), e = m.get(k) || { o, w, n: 0, s: 0 }; e.n++; e.s += M(g).score; m.set(k, e); }
+  return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 5);
+}
+function openView() {
+  const O = S.op; if (O) return O.tab === 'drill' ? opDrill(O) : opLesson(O);
+  const F = S.of, due = opDue().length, my = F.q || F.fam ? [] : myOpenings(), fam = F.fam && Book.L.find(o => o.id === F.fam);
+  if (fam) return `<div class="ohd"><button data-ol="${fam.id}" aria-label="Zurück zur Lektion">‹</button><div><h2>${esc(fam.name)}</h2><small>Alle Varianten der Familie</small></div></div><input id="oq" type="search" placeholder="Variante suchen" aria-label="Variante suchen" value="${esc(F.q)}"><br><br><div id="ol">${opList()}</div>`;
+  return `<div class="ohd"><button data-v="train" aria-label="Zurück zum Training">‹</button><h1 style="margin:0">Eröffnungen</h1></div>${talk('<p>Verstehe zuerst die Idee, dann bleiben die Züge von allein hängen.</p>')}${due ? `<button class="go wide" id="b-odue">${due === 1 ? '1 Variante' : due + ' Varianten'} wiederholen</button>` : ''}
+  ${my.length ? `<section class="card"><h3>${S.demo ? 'Aus den Beispielpartien' : 'Das spielst du'}</h3>${my.map(e => `<button class="vrow" data-ol="${e.o.id}" data-oc="${e.w ? 'w' : 'b'}"><span>${esc(e.o.name)}<small>Mit ${e.w ? 'Weiß' : 'Schwarz'}, ${e.n === 1 ? '1 Partie' : e.n + ' Partien'}, ${pct(e.s / e.n)} Punkte</small></span><em>Lernen ›</em></button>`).join('')}</section>` : ''}
+  <input id="oq" type="search" placeholder="Eröffnung oder Variante suchen" aria-label="Eröffnung suchen" value="${esc(F.q)}"><br><br><div class="filters">${sel('o-side', 'Seite', [['', 'Alle Seiten'], ['w', 'Für Weiß'], ['e4', 'Gegen 1. e4'], ['d4', 'Gegen 1. d4']], F.side)}${sel('o-sh', 'Stil', [['', 'Jeder Stil'], ['1', 'Ruhig, solide'], ['3', 'Ausgewogen'], ['5', 'Scharf']], F.sh)}</div><div id="ol">${opList()}</div><p class="mut small">${Book.L.length} ausführliche Lektionen. Über die Suche findest du dazu ${Book.LIB.length.toLocaleString('de-DE')} benannte Varianten.</p>`;
+}
+function openLesson(id, me, line) { const o = Book.L.find(x => x.id === id); S.op = { les: o, line: line || o.lines[0], me: me || o.side, tab: 'idea', ply: 0, plan: 0, flip: (me || o.side) === 'b' }; opLoad(); S.of.fam = ''; S.view = 'open'; render(); scrollTo(0, 0); }
+function opLoad() { const O = S.op; O.rp = Book.replay(O.line.san); O.ply = 0; O.dr = null; }
+const opHead = O => `<div class="ohd"><button id="b-oq" aria-label="Zurück zur Liste">‹</button><div><h2>${esc(O.lib ? deName(O.line.name) : O.les.name)}</h2><small>${O.lib ? (O.les ? `Aus der Familie ${esc(O.les.name)}` : 'Aus der Variantensammlung') : `${vsWhat(O.les)}, ${esc(O.les.style.toLowerCase())}`}</small></div></div>`;
+const opTabs = O => `<div class="seg4">${[['idea', 'Idee'], ['moves', 'Züge'], ['mid', 'Mittelspiel'], ['drill', 'Üben']].map(([k, t]) => `<button data-ot="${k}" aria-pressed="${O.tab === k}" ${O.les || k === 'moves' || k === 'drill' ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
+const meter = (t, n) => `<div class="met"><span>${t}</span><i role="img" aria-label="${n} von 5">${[1, 2, 3, 4, 5].map(i => `<u class="${i <= n ? 'on' : ''}"></u>`).join('')}</i></div>`;
+const linePick = O => O.lib ? '' : `<label class="small mut">Variante ${sel('o-line', 'Variante', O.les.lines.map(l => [l.id, l.name]), O.line.id)}</label>`;
+function opLesson(O) {
+  const o = O.les, top = opHead(O) + opTabs(O);
+  if (O.tab === 'idea') {
+    const P = opGet(), all = Book.LIB.filter(v => v.les === o).length;
+    return `${top}${talk(`<h3>Die Idee</h3><p>${esc(o.idea)}</p><button class="go wide" data-ot="moves">Züge lernen</button>`)}${O.lib ? '<p class="mut small">Diese Lektion erklärt die ganze Familie. In deiner Variante können Einzelheiten anders sein.</p>' : ''}${boardSvg('bd', Book.replay(o.lines[0].san).fens.pop(), { flip: O.flip, theme: theme() })}<br><section class="card"><h3>Spielstil</h3><p>${esc(o.how)}</p>${meter('Schärfe', o.sharp)}${meter('Theorie', o.theory)}</section><section class="card"><h3>Typischer Fehler</h3><p>${esc(o.trap)}</p></section><section class="card"><h3>Varianten</h3>${o.lines.map(l => `<button class="vrow" data-oln="${esc(l.id)}"><span>${esc(l.name)}<small class="mono">${esc(l.san.slice(0, 8).map(C.deSan).join(' '))} …</small></span><em class="${P[l.id] && P[l.id].b ? 'up' : ''}">${P[l.id] && P[l.id].b ? 'gekonnt' : 'neu'}</em></button>`).join('')}${all ? `<br><button class="wide" data-ofam="${o.id}">Alle ${all} Varianten der Familie</button>` : ''}</section>`;
+  }
+  if (O.tab === 'mid') {
+    const PL = [...o.plans].sort((a, b) => (b.side === O.me) - (a.side === O.me)), p = PL[O.plan], own = p.side === O.me, f = Book.replay(o.lines[0].san).fens.pop();
+    return `${top}${talk(`<div class="mvh"><b>${own ? 'Dein Plan' : 'Plan des Gegners'}</b><em class="mono">${O.plan + 1}/${PL.length}</em></div><div class="tx"><p>${esc(p.text)}</p></div>`, '', 'fix op')}${boardSvg('bd', f, { flip: O.flip, theme: theme(), arrows: p.arrows.map(a => [...a, own ? '#5f9d2f' : '#dd6650']) })}<div class="two"><button data-opl="-1" ${O.plan ? '' : 'disabled'}>Zurück</button>${O.plan < PL.length - 1 ? '<button class="go" data-opl="1">Nächster Plan</button>' : '<button class="go" data-ot="drill">Jetzt üben</button>'}</div><p class="mut small">Stellung nach „${esc(o.lines[0].name)}“. Die Pfeile zeigen das Ziel über mehrere Züge. Prüfe vor jedem Schritt, was dein Gegner droht.</p>`;
+  }
+  const i = O.ply, m = O.rp.mv[i - 1], N = O.rp.mv.length;
+  const b = i ? `<div class="mvh">${Art.seal('book')}<b class="mono">${esc((i % 2 ? (i + 1) / 2 + '. ' : i / 2 + '. … ') + C.deSan(m.san))}</b><em class="mono">${i}/${N}</em></div><div class="tx"><p>${esc(Book.note(O.rp.fens, O.rp.mv, i - 1))}</p></div>` : `<h3>${esc(O.lib ? 'Los geht’s' : O.line.name)}</h3><div class="tx"><p>Jeder Zug wird kurz erklärt. Tippe auf „Weiter“ und versuche, den nächsten Zug vorherzusagen.</p></div>`;
+  return `${top}${talk(b, '', 'fix op')}${boardSvg('bd', O.rp.fens[i], { flip: O.flip, theme: theme(), hl: m ? { [m.from]: '#fbb91f', [m.to]: '#fbb91f' } : {} })}<div class="ctl"><button data-os="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${O.rp.mv.map((x, j) => `<button id="p${j + 1}" data-op="${j + 1}" ${j + 1 === i ? 'aria-current="true"' : ''}>${esc(C.deSan(x.san))}</button>`).join('')}</div><button data-os="1" aria-label="Zug vor" ${i < N ? '' : 'disabled'}>›</button><button class="go" id="b-on">${i < N ? 'Weiter' : o ? 'Zum Plan' : 'Üben'}</button></div><div class="two"><button id="b-of">Brett drehen</button><button data-ot="drill">Selbst üben</button></div>${linePick(O)}`;
+}
+function drStart() { const O = S.op, d = O.dr = { ply: 0, err: 0, help: 0, sel: null, msg: '', bad: null, hint: false, done: false, c: new ChessLib.Chess() }; O.flip = O.me === 'b'; O.tab = 'drill'; drAuto(d); }
+const drMine = (O, d) => (d.ply % 2 === 0) === (O.me === 'w');
+function drPlay(O, d) { const m = d.c.move(O.line.san[d.ply]); d.last = [m.from, m.to]; d.ply++; d.sel = d.bad = null; d.hint = false; if (d.ply >= O.line.san.length) { d.done = true; if (!d.saved) { d.saved = true; const P = opGet(); P[O.line.id] = Book.next(P[O.line.id], !d.err && !d.help, Date.now()); ls.set('op', JSON.stringify(P)); } } }
+function drAuto(d) { const O = S.op; if (!d.done && !drMine(O, d)) setTimeout(() => { if (S.op !== O || O.dr !== d || d.done || drMine(O, d)) return; drPlay(O, d); if (S.view === 'open' && O.tab === 'drill') render(); }, d.ply ? 650 : 350); }
+function opDrill(O) {
+  const d = O.dr, N = O.line.san.length, my = drMine(O, d), i = d.ply, w = d.c.turn() === 'w', o = { flip: O.flip, theme: theme(), hl: {} };
+  if (d.bad) o.hl[d.bad[0]] = o.hl[d.bad[1]] = '#dd6650'; else if (d.last) o.hl[d.last[0]] = o.hl[d.last[1]] = '#fbb91f';
+  if (d.hint && my) o.hl[O.rp.mv[i].from] = '#5f9d2f'; if (d.sel) { o.hl[d.sel] = '#fbb91f'; o.dots = d.c.moves({ square: d.sel, verbose: true }).map(m => m.to); }
+  const lastTxt = i ? `${C.deSan(O.rp.mv[i - 1].san)}: ${Book.note(O.rp.fens, O.rp.mv, i - 1)}` : '', q = O.queue && O.queue.length;
+  const plan = O.les && !O.lib && O.les.plans.find(p => p.side === O.me), clean = !d.err && !d.help;
+  const b = d.done ? `<h3>${clean ? 'Fehlerfrei!' : 'Geschafft'}</h3><div class="tx"><p>${clean ? 'Ich frage dich später wieder ab.' : `${d.err === 1 ? '1 Fehler' : d.err + ' Fehler'}, ${d.help} mal Hilfe. Morgen üben wir das noch einmal.`}${plan ? ' So geht es weiter: ' + esc(plan.text) : ''}</p></div>` : `<div class="mvh"><b>${my ? 'Dein Zug' : 'Gegner zieht …'}</b><em class="mono">${i}/${N}</em></div><div class="tx"><p>${esc(d.msg || lastTxt || (my ? 'Du beginnst. Welcher Zug gehört hierher?' : 'Warte auf den ersten Zug.'))}</p></div>`;
+  const nx = O.lib ? null : O.les.lines[O.les.lines.indexOf(O.line) + 1];
+  return `${opHead(O)}${opTabs(O)}${talk(b, '', 'fix op')}${boardSvg('ob', d.c.fen(), o)}<div class="two">${d.done ? `<button id="b-oa">Nochmal</button><button class="go" id="b-ox">${q ? 'Nächste Variante' : nx ? 'Nächste Variante' : O.les ? 'Mittelspiel' : 'Zur Liste'}</button>` : `<button id="b-oh" ${my ? '' : 'disabled'}>Tipp</button><button id="b-ol" ${my ? '' : 'disabled'}>Lösung</button>`}</div><div class="toggle"><button data-ome="w" aria-pressed="${O.me === 'w'}">Mit Weiß</button><button data-ome="b" aria-pressed="${O.me === 'b'}">Mit Schwarz</button></div>${linePick(O)}`;
+}
+function drMove(from, to) {
+  const O = S.op, d = O.dr, L = d.c.moves({ square: from, verbose: true }).filter(m => m.to === to), want = O.rp.mv[d.ply]; if (!L.length) return false;
+  if (want.from === from && want.to === to) { d.msg = ''; drPlay(O, d); render(); drAuto(d); return true; }
+  const m = L.find(x => !x.promotion || x.promotion === 'q'), other = C.inBook([...O.line.san.slice(0, d.ply), m.san].map(Book.plain).join(' ')), de = C.deSan(m.san);
+  d.sel = null; if (other) d.msg = `${de} gibt es auch in der Theorie. In dieser Variante suchen wir aber einen anderen Zug.`; else { d.err++; d.msg = `${de} gehört hier nicht hin. Denk an die Idee und versuche es noch einmal.`; }
+  d.bad = [from, to]; render(); return true;
+}
+function opGo(id) { const l = Book.byId(id), q = S.op && S.op.queue; S.op = { les: l.les, line: l, lib: id.startsWith('v/'), me: l.les ? l.les.side : 'w', ply: 0, plan: 0, flip: !!l.les && l.les.side === 'b', queue: q, tab: 'moves' }; opLoad(); S.view = 'open'; }
+function opTab(t) { const O = S.op, same = O.tab === t; if (t === 'drill') drStart(); else { O.tab = t; if (t === 'mid') O.plan = 0; O.flip = O.me === 'b'; } render(); if (!same) scrollTo(0, 0); }
 
 /* ---------- Denken: Felder finden ---------- */
 function brainView() {
@@ -482,12 +552,12 @@ function paint(el, html, key_) { const t = document.createElement(el.nodeName); 
 /* ---------- Steuerung ---------- */
 const NAV = [['home', 'Start', I.home], ['train', 'Training', I.train], ['coach', 'Coach', I.coach], ['games', 'Partien', I.games], ['brain', 'Denken', I.eye]], GNAV = [['report', 'Report', I.bars], ['analysis', 'Analyse', I.board], ['insights', 'Insights', I.bulb]];
 function render() {
-  charts.length = 0; const g = S.view === 'game', tb = $('tabs'), tx = tb ? tb.scrollLeft : 0, kk = [S.view, g ? S.tab + S.game.id : '', S.view === 'coach' ? S.rep : '', S.tr ? 1 : 0, S.brain && !S.brain.over ? 1 : 0].join('|'); document.body.dataset.v = S.view;
-  $('nav').className = g ? 'g' : ''; paint($('nav'), g ? GNAV.map(([k, t, ic]) => `<button data-gt="${k}" ${k === S.tab ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('') : NAV.map(([k, t, ic]) => `<button data-v="${k}" ${k === S.view ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('')); const fresh = kk !== shown;
+  charts.length = 0; const g = S.view === 'game', tb = $('tabs'), tx = tb ? tb.scrollLeft : 0, kk = [S.view, g ? S.tab + S.game.id : '', S.view === 'coach' ? S.rep : '', S.tr ? 1 : 0, S.view === 'open' ? (S.op ? S.op.line.id + S.op.tab : 'list' + S.of.fam) : '', S.brain && !S.brain.over ? 1 : 0].join('|'); document.body.dataset.v = S.view;
+  $('nav').className = g ? 'g' : ''; paint($('nav'), g ? GNAV.map(([k, t, ic]) => `<button data-gt="${k}" ${k === S.tab ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('') : NAV.map(([k, t, ic]) => `<button data-v="${k}" ${k === (S.view === 'open' ? 'train' : S.view) ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('')); const fresh = kk !== shown;
   paint(main, V[S.view](), kk); shown = kk; if (g && S.tab === 'report' && D(S.game)) charts.push(['c-ev', evalChart(S.game, D(S.game))]); drawAll(); strip();
-  if (fresh && $('tabs')) $('tabs').scrollLeft = tx; const b = g && $('p' + S.ply), m = $('mv'); if (b) m.scrollTo({ left: b.offsetLeft - (m.clientWidth - b.offsetWidth) / 2, behavior: fresh || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); else if (m) m.scrollLeft = 0;
+  if (fresh && $('tabs')) $('tabs').scrollLeft = tx; const b = (g || S.view === 'open' && S.op) && $('p' + (g ? S.ply : S.op.ply)), m = $('mv'); if (b) m.scrollTo({ left: b.offsetLeft - (m.clientWidth - b.offsetWidth) / 2, behavior: fresh || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); else if (m) m.scrollLeft = 0;
 }
-function show(v) { if (v === 'settings' && S.view !== 'settings') { S.back = [S.view, scrollY]; } if (v === 'train' && S.view === 'train') S.tr = null; S.view = v; S.page = 40; render(); scrollTo(0, 0); }
+function show(v) { if (v === 'settings' && S.view !== 'settings') { S.back = [S.view, scrollY]; } if (v === 'train' && S.view === 'train') S.tr = null; if (v === 'open') { S.op = null; Object.assign(S.of, { q: '', fam: '', n: 12 }); } S.view = v; S.page = 40; render(); scrollTo(0, 0); }
 function setCount() { const f = $('i-cnt'); if (f) f.value = want(open4(list()).length); render(); }
 async function share() {
   const L = list(), t = `${S.me} auf Chess.com: Rating ${L.map(g => M(g).elo).find(Boolean) || '–'}, Winrate ${pct(winr(L))} aus ${L.length} Partien, Accuracy ${dec(C.avg(L.map(g => accOf(g, K(g))).filter(x => x != null)))}.`, b = $('b-share');
@@ -495,7 +565,7 @@ async function share() {
 }
 const keep = fn => { fn(); render(); };
 document.addEventListener('click', e => {
-  const sv = e.target.closest('#tb,#cb'); if (sv) { buzz(); return tapBoard(sv, e); }
+  const sv = e.target.closest('#tb,#cb,#ob'); if (sv) { buzz(); return tapBoard(sv, e); }
   if (e.target.closest('#long')) return keep(() => S.long = false);
   const b = e.target.closest('button'); if (!b || b.disabled) return; buzz(); if (e.target.matches('.hp') && b.form) return b.form.requestSubmit(); const x = b.dataset, T = S.tc;
   if (x.v) show(x.v); else if (x.gt) { S.tab = x.gt; S.best = S.long = false; render(); scrollTo(0, 0); } else if (x.g) open_(S.games.find(g => g.id === x.g), x.p ? +x.p : 0);
@@ -503,6 +573,8 @@ document.addEventListener('click', e => {
   else if (x.mode) keep(() => S.mode = x.mode); else if (x.day) keep(() => S.day = +x.day);
   else if (x.ts) keep(() => Object.assign(T, { side: x.ts, i: 0, m: '', p: '', r: '' })); else if (x.tk) keep(() => Object.assign(T, { cat: x.tk, i: 0, m: '', p: '', r: '' })); else if (x.tp) keep(() => T.i = Math.max(0, T.i + 4 * x.tp));
   else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
+  else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
+  else if (x.opl) keep(() => S.op.plan += +x.opl); else if (x.os) keep(() => S.op.ply += +x.os); else if (x.op) keep(() => S.op.ply = +x.op); else if (x.ome) keep(() => { S.op.me = x.ome; drStart(); })
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) goPly(+x.ply); else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => S.best = !S.best), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
@@ -516,24 +588,31 @@ document.addEventListener('click', e => {
     'b-pause': () => { S.paused = !S.paused; if (!S.paused) { S.t0 = Date.now() - 1; S.total -= S.done; S.done = 0; work(); } strip(); },
     'b-tq': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tq2': () => { const o = S.tr.only; S.tr = null; if (o) open_(o, 0); else render(); }, 'b-tn': () => { S.tr.n++; loadPz(); render(); }, 'b-th': () => keep(() => { S.tr.hint = 1; }),
     'b-ts': () => { const T = S.tr, u = T.pv; T.chess = new ChessLib.Chess(T.fen); T.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] === ' ' ? undefined : u[4] }); T.last = [u.slice(0, 2), u.slice(2, 4)]; T.state = 'done'; T.gave = true; T.msg = ''; render(); },
+    'b-omore': () => keep(() => S.of.n += 30), 'b-odue': () => { const Q = opDue(); S.op = { queue: Q.slice(1) }; opGo(Q[0]); drStart(); render(); scrollTo(0, 0); },
+    'b-oq': () => { S.op = null; render(); scrollTo(0, 0); }, 'b-of': () => keep(() => S.op.flip = !S.op.flip), 'b-on': () => S.op.ply < S.op.rp.mv.length ? keep(() => S.op.ply++) : opTab(S.op.les ? 'mid' : 'drill'),
+    'b-oh': () => keep(() => { const d = S.op.dr; d.hint = true; d.help++; d.bad = null; }), 'b-ol': () => { const O = S.op, d = O.dr; d.help++; d.msg = ''; drPlay(O, d); render(); drAuto(d); }, 'b-oa': () => keep(drStart),
+    'b-ox': () => { const O = S.op; if (O.queue && O.queue.length) { const id = O.queue.shift(); opGo(id); drStart(); render(); return; } const n = O.lib ? null : O.les.lines[O.les.lines.indexOf(O.line) + 1]; if (n) { O.line = n; opLoad(); drStart(); render(); } else if (O.les) opTab('mid'); else { S.op = null; render(); scrollTo(0, 0); } },
     'b-reset': () => { ls.set('solved', '[]'); render(); }, 'b-bq': () => { S.brain = null; render(); }
   }[b.id] || (() => {}))();
 });
 function tapBoard(sv, e) {
-  const r = sv.getBoundingClientRect(), fl = sv.id === 'cb' ? S.brain.flip : S.tr.fen.split(' ')[1] === 'b', x = C.clamp((e.clientX - r.left) / r.width * 8 | 0, 0, 7), y = C.clamp((e.clientY - r.top) / r.height * 8 | 0, 0, 7), s = 'abcdefgh'[fl ? 7 - x : x] + (fl ? y + 1 : 8 - y);
+  const r = sv.getBoundingClientRect(), fl = sv.id === 'cb' ? S.brain.flip : sv.id === 'ob' ? S.op.flip : S.tr.fen.split(' ')[1] === 'b', x = C.clamp((e.clientX - r.left) / r.width * 8 | 0, 0, 7), y = C.clamp((e.clientY - r.top) / r.height * 8 | 0, 0, 7), s = 'abcdefgh'[fl ? 7 - x : x] + (fl ? y + 1 : 8 - y);
   if (sv.id === 'cb') { const B = S.brain, ok = s === B.q; ok ? B.ok++ : B.bad++; if (ok) B.q = rnd(B.q); $('br-q').textContent = B.q; $('br-s').textContent = B.ok; sv.innerHTML = Art.board('8/8/8/8/8/8/8/8', { mini: 1, flip: fl, theme: theme(), hl: { [s]: ok ? '#10b981' : '#e5484d' } }); return; }
+  if (sv.id === 'ob') { const O = S.op, d = O.dr; if (d.done || !drMine(O, d)) return; const p = d.c.get(s); if (p && p.color === d.c.turn()) return keep(() => { d.sel = d.sel === s ? null : s; d.bad = null; }); if (d.sel && !drMove(d.sel, s)) keep(() => d.sel = null); return; }
   const T = S.tr; if (T.state !== 'play') return; if (T.last) { T.chess = new ChessLib.Chess(T.fen); T.last = null; }
   const p = T.chess.get(s), own = p && p.color === T.chess.turn(); if (own) { T.sel = T.sel === s ? null : s; keep(() => {}); } else if (T.sel) { const f = T.sel; trainMove(f, s).then(ok => { if (!ok) { T.sel = null; keep(() => {}); } }); }
 }
 async function doImport(ts) { const r = await importText(ts.join('\n\n'), S.demo ? (S.typed || ls.get('user') || '') : S.me); if (r && $('imp-msg')) $('imp-msg').textContent = r; }
 document.addEventListener('change', async e => {
   const t = e.target, T = S.tc;
+  if (t.id === 'o-side' || t.id === 'o-sh') return keep(() => { S.of[t.id === 'o-side' ? 'side' : 'sh'] = t.value; S.of.n = 12; });
+  if (t.id === 'o-line') { S.op.line = Book.byId(t.value); opLoad(); if (S.op.tab === 'drill') drStart(); return render(); }
   if (t.id === 'i-cnt') return setCount(); if (t.id === 's-auto') return ls.set('auto', t.value);
   if (t.id === 's-cls') keep(() => { S.cls = t.value; T.i = 0; if (!list().length) S.days = 0; }); else if (t.id === 's-days') keep(() => { S.days = +t.value; T.i = 0; }); else if (t.id === 's-res') keep(() => S.res = t.value); else if (t.id === 's-lev') ls.set('level', t.value); else if (t.id === 's-th') ls.set('theme', t.value); else if (t.id === 's-hap') { ls.set('haptic', t.value); shown = ''; document.querySelectorAll('.hp').forEach(x => x.remove()); render(); }
   else if (/^t-[mpr]$/.test(t.id)) keep(() => { T[t.id[2]] = t.value; T.i = 0; });
   else if (t.id === 'i-file') { const tx = await Promise.all([...t.files].map(f => f.text())); const js = tx.map(x => { try { return JSON.parse(x).games || []; } catch (e) { return null; } }); if (js.every(Boolean) && js.length) doImport([JSON.stringify({ games: js.flat() })]); else doImport(tx); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-cnt') { const r = open4(list()).length, v = parseInt(e.target.value); if (v > 0) { ls.set('count', v); $('b-an').textContent = goTxt(want(r)); document.querySelectorAll('[data-cnt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cnt === 'all' ? want(r) === r : +x.dataset.cnt === v)); $('an-t').textContent = `Neueste zuerst${dur(want(r)) ? ', ' + dur(want(r)) : ''}.`; } } else if (e.target.id === 'i-user') S.typed = e.target.value; });
+document.addEventListener('input', e => { if (e.target.id === 'oq') { S.of.q = e.target.value; S.of.n = S.of.fam ? 30 : 12; const d = $('ol'); d.innerHTML = opList(); decorate(d); return; } if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-cnt') { const r = open4(list()).length, v = parseInt(e.target.value); if (v > 0) { ls.set('count', v); $('b-an').textContent = goTxt(want(r)); document.querySelectorAll('[data-cnt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cnt === 'all' ? want(r) === r : +x.dataset.cnt === v)); $('an-t').textContent = `Neueste zuerst${dur(want(r)) ? ', ' + dur(want(r)) : ''}.`; } } else if (e.target.id === 'i-user') S.typed = e.target.value; });
 document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.key === 'ArrowLeft') goPly(S.ply - 1); if (e.key === 'ArrowRight') goPly(S.ply + 1); } });
 document.addEventListener('submit', e => { e.preventDefault(); const v = $('i-user').value; $('i-user').blur(); loadUser(v, 6); });
 

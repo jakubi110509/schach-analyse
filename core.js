@@ -86,7 +86,7 @@ function opening(g) {
     book = i + 1; if (LINES.has(s)) name = LINES.get(s);
   }
   const k = name.indexOf(':'), fam = k > 0 ? name.slice(0, k) : name;
-  return g.op = { book, fam: FAM[fam] || fam, vari: k > 0 ? name.slice(k + 1).trim() : '' };
+  return g.op = { name, book, fam: FAM[fam] || fam, vari: k > 0 ? name.slice(k + 1).trim() : '' };
 }
 
 /* ---------- Brett ---------- */
@@ -247,7 +247,7 @@ const CLS = {
   inaccuracy: ['Ungenau', '?!'], mistake: ['Fehler', '?'], miss: ['Verpasst', '×'], blunder: ['Blunder', '??']
 };
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
-const VERSION = 4;
+const VERSION = 5;
 function replay(g) {
   const c = new (ChessCls())(), fens = [c.fen()], mv = [], legal = [];
   for (const s of g.san) { legal.push(c.moves().length); let m; try { m = c.move(s); } catch (e) { break; } mv.push(m); fens.push(c.fen()); }
@@ -255,7 +255,10 @@ function replay(g) {
   return { fens, mv, legal, end };
 }
 /* raw: {e:[Bewertung aus Sicht der Seite am Zug], p:[Variante], s:[zweitbeste Bewertung]} */
+/* Ältere Analysen enthielten einen Bonus für die Seite am Zug (Stockfish „Contempt“). Hier wird er herausgerechnet. */
+function unbias(raw) { if (raw.v) return; const f = x => x == null || x === 0 || Math.abs(x) > MATESC ? x : x - 25; raw.e = raw.e.map(f); raw.s = raw.s.map(f); raw.v = 2; }
 function derive(g, raw, rp) {
+  unbias(raw);
   rp = rp || replay(g); const { fens, mv, legal } = rp, N = mv.length, book = opening(g).book;
   const W = raw.e.map(wp), cls = [], loss = [], tac = [], ph = [], last = { w: null, b: null };
   for (let i = 0; i < N; i++) {
@@ -427,6 +430,6 @@ function openings(list, me, A) {
   }
   return [...m.values()].map(o => ({ ...o, score: (o.win + o.draw / 2) / o.n, ev: avg(o.ev), acc: avg(o.acc) }));
 }
-const api = { CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, explain, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt };
+const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, explain, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

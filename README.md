@@ -5,6 +5,7 @@ Web-App, die Chess.com-Partien auswertet:
 - **Coach:** geschätzte Elo, Rating-Verlauf, Winrate, Aktivitätskalender, Taktiksammlung, Reports zu Blundern, Taktik, Eröffnung, Conversion und Uhr
 - **Partie:** Report, Zug-für-Zug-Analyse mit Erklärungen, Insights im Vergleich mit den Gegnern
 - **Training:** Aufgaben aus eigenen Fehlern, dazu ein Spiel zum Lernen der Felder
+- **Eröffnungstrainer:** 55 Lektionen mit Idee, Spielstil, Zugerklärungen und Mittelspielplänen, Üben mit Wiederholung, dazu 3.865 benannte Varianten
 
 Alles läuft im Browser. Partien und Analysen werden nur dort gespeichert.
 
@@ -16,6 +17,8 @@ Settings → Pages → Branch `main`, Ordner `/ (root)` → Save.
 
 - `index.html`, `app.js`: Oberfläche
 - `core.js`: PGN lesen, Züge bewerten, Taktiken erkennen, Reports
+- `lessons.js`: Texte der Eröffnungslektionen
+- `open.js`: Logik des Eröffnungstrainers
 - `art.js`: Icons, Siegel, Eule und Brett
 - `engine.js`: Stockfish 10 als WebAssembly
 - `demo.js`: Beispielpartien, Computer gegen Computer
