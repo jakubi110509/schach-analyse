@@ -28,7 +28,7 @@ async function setGames(me, games, demo) {
   S.me = me; S.demo = !!demo;
   const seen = new Set();
   S.games = games.filter(g => C.mine(g, me) && !seen.has(g.id) && seen.add(g.id)).sort((a, b) => b.end - a.end);
-  S.q = []; S.total = S.done = 0; S.game = null; S.tr = null; S.day = null; S.tc.i = 0;
+  S.q = []; S.total = S.done = 0; S.game = null; S.v = null; S.tr = null; S.day = null; S.tc.i = 0;
   const d = await dbp;
   if (d && !demo) {
     const ids = new Set(S.games.map(g => g.id)), stale = [];
@@ -429,8 +429,9 @@ const REP = {
 
 /* ---------- Partieansicht ---------- */
 let RP = null;
-function open_(g, ply) { if (!g) return; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
-const evTxt = (a, i, sgn = 1) => { if (RP.end === -100000 && i === RP.mv.length) return 'Matt'; const e = a.raw.e[i] * (i % 2 ? -1 : 1); return Math.abs(e) > 90000 ? (e > 0 ? '' : '−') + 'M' + (100000 - Math.abs(e)) : (e > 0 && sgn ? '+' : e < 0 ? '−' : '') + dec(Math.abs(e) / 100, sgn ? 2 : 1); };
+function open_(g, ply) { if (!g) return; S.v = null; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
+const evStr = (e, sgn = 1) => Math.abs(e) > 90000 ? (e > 0 ? '' : '−') + 'M' + (100000 - Math.abs(e)) : (e > 0 && sgn ? '+' : e < 0 ? '−' : '') + dec(Math.abs(e) / 100, sgn ? 2 : 1);
+const evTxt = (a, i, sgn = 1) => RP.end === -100000 && i === RP.mv.length ? 'Matt' : evStr(a.raw.e[i] * (i % 2 ? -1 : 1), sgn);
 const waiting = () => `<section class="card"><h3 id="ga">Analyse startet …</h3><p class="mut">Stockfish prüft jeden Zug auf deinem Gerät. Du kannst die Partie unter „Analyse“ schon durchklicken.</p></section>`;
 function gameView() {
   const g = S.game, m = M(g), vs = k => `<span class="${k ? 'bl' : 'wh'}"><i class="ava s">${esc((k ? g.black : g.white)[0].toUpperCase())}</i><b>${esc(k ? g.black : g.white)}</b>${g.res === (k ? 0 : 1) ? I.crown : ''}</span>`;
@@ -456,8 +457,9 @@ function evalChart(g, d) {
 const room = () => innerWidth < 380 ? 90 : 112;
 const fit = (t, n) => { const a = t.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g) || [t]; let o = a[0]; for (let i = 1; i < a.length && (o + a[i]).trim().length <= n; i++) o += a[i]; return o.trim(); };
 function tabAnalysis(g, d) {
+  if (S.v) return vView();
   const i = S.ply, a = S.an.get(g.id), c = d && i ? d.cls[i - 1] : null, lm = RP.mv[i - 1], san = i ? C.deSan(g.san[i - 1]) : ''; let b, long = '', fen = RP.fens[i], ln = [], step = null, txt = '', vis = null; const me = M(g).w ? 'w' : 'b', op = me === 'w' ? 'b' : 'w', side = mine => mine ? [me, 'me'] : [op, 'op'];
-  if (!i) b = `<h3>Partie-Review</h3><div class="tx"><p>${d ? 'So lief die Partie. Los geht’s.' : '<span id="ga">Die Analyse läuft noch.</span>'}</p></div><button class="go wide" data-s="1">Los geht’s</button>`;
+  if (!i) b = `<h3>Partie-Review</h3><div class="tx"><p>${d ? 'So lief die Partie. Tippe unterwegs eine Figur an, um andere Züge zu spielen.' : '<span id="ga">Die Analyse läuft noch.</span>'}</p></div><button class="go wide" data-s="1">Los geht’s</button>`;
   else if (!d) b = `<h3>${esc(san)}</h3><div class="tx"><p id="ga">Analyse läuft …</p></div>`;
   else if (S.best && (ln = Why.line(d, a.raw, RP, i - 1, M(g).w ? 'w' : 'b')).length) {
     const k = C.clamp(S.bk || 0, 0, ln.length - 1), x = ln[k]; fen = x.fen; step = x;
@@ -488,7 +490,56 @@ function tabInsights(g, d, m) {
   return talk(`<p>${w && hi !== w ? `${N[hi[0]]} war deine Stärke. ${w[2] < 50 ? `${N[w[0]]} hat dich am meisten gekostet.` : 'Rundum über dem Schnitt.'}` : 'Das steckt in dieser Partie.'}</p>`) + threeCard(g, d, m) + `<section class="flat"><div class="sh">${I.target}<div><h3>Aus dieser Partie</h3><p class="mut">Taktiken: ${mine_.filter(x => x.ok).length} gefunden, ${mine_.filter(x => !x.ok).length} verpasst, ${al.length} zugelassen</p></div></div><div class="minis">${mine_.map(x => miniCard(x)).join('')}</div>${al.length ? `<h3>Zugelassen</h3><div class="minis">${al.map(x => miniCard(x, false)).join('')}</div>` : ''}</section>
   <section class="flat"><div class="sh">${I.gauge}<h3>Wo du in dieser Partie stehst</h3><span class="mut mono small">vs. ${opp.length ? opp[0] + '–' + opp[opp.length - 1] : 'Gegner'}</span></div>${has.length ? rows.map(([t, ic, v]) => { const c = v == null ? '' : v >= 50 ? 'var(--win)' : v >= 20 ? '#f59e0b' : 'var(--loss)'; return `<div class="stand">${ic}<span>${t}</span><div>${v == null ? '' : `<i style="left:${Math.min(50, v)}%;width:${Math.abs(v - 50)}%;background:${c}"></i><u style="left:${C.clamp(v, 4, 96)}%"></u>`}</div><b style="color:${c || '#888'}">${v == null ? 'zu wenig Daten' : lab(v)}</b></div>`; }).join('') : empty('Braucht mindestens 5 analysierte Partien.')}<p class="mut small">Vergleich mit deinen Gegnern aus ${A.length} analysierten Partien.</p></section>`;
 }
-function goPly(i) { S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
+function goPly(i) { S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
+
+/* ---------- Eigene Züge ausprobieren ----------
+   S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, für den Gegner zeigt ein Pfeil den besten Zug */
+const meC = () => M(S.game).w ? 'w' : 'b', turn = n => n.fen.split(' ')[1], vChance = n => { const w = C.wp(n.e); return Math.round((turn(n) === meC() ? w : 1 - w) * 100); };
+function vStart(s) {
+  const i = S.ply, a = S.an.get(S.game.id), root = k => ({ fen: RP.fens[k], e: a ? a.raw.e[k] : null, p: a ? a.raw.p[k] || '' : '' }); let n = root(i), q = s;
+  if (S.best && a) { const ln = Why.line(a.d, a.raw, RP, i - 1, meC()), x = ln[C.clamp(S.bk || 0, 0, ln.length - 1)]; if (x) n = { fen: x.fen, e: null, p: '' }; }
+  let p = new ChessLib.Chess(n.fen).get(s); if (!p) return;
+  /* Figur der Seite, die gerade gezogen hat: diesen Zug zurücknehmen und anders spielen */
+  if (p.color !== turn(n)) { const m = RP.mv[i - 1]; if (S.best || !m || m.color !== p.color) return; n = root(i - 1); if (s === m.to) q = m.from; p = new ChessLib.Chess(n.fen).get(q); if (!p || p.color !== turn(n)) return; }
+  S.v = { st: [n], k: 0, sel: q }; S.best = S.long = false; render(); vThink(S.v);
+}
+function vTap(s) {
+  const V = S.v; if (!V) return vStart(s); const n = V.st[V.k], c = new ChessLib.Chess(n.fen); if (n.over) return;
+  const p = c.get(s); V.tip = false;
+  if (p && p.color === c.turn()) V.sel = V.sel === s ? null : s;
+  else if (V.sel) { const L = c.moves({ square: V.sel, verbose: true }).filter(m => m.to === s), m = L.find(x => !x.promotion || x.promotion === 'q'); V.sel = null; if (m) return vPlay(V, m.lan); }
+  if (!V.sel && V.st.length === 1) S.v = null; render();
+}
+function vPlay(V, uci) {
+  const c = new ChessLib.Chess(V.st[V.k].fen), m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  V.st = V.st.slice(0, V.k + 1).concat({ fen: c.fen(), uci: m.lan, san: m.san, color: m.color, m, e: null, p: '', over: c.isCheckmate() ? 'matt' : c.isDraw() ? 'remis' : '' }); V.k++; V.sel = null; V.tip = false; render(); vThink(V);
+}
+const vEval = n => n.e != null ? null : n.over ? (n.e = n.over === 'matt' ? -100000 : 0) : n.job = n.job || getPool().then(p => evalPos(p[0], n.fen, 90000)).then(b => { n.e = b[0][0]; n.p = b[0][1].split(' ').slice(0, 8).join(' '); }).finally(() => { n.job = null; });
+async function vThink(V) {
+  const n = V.st[V.k]; try { V.err = ''; if (V.k) await vEval(V.st[V.k - 1]); await vEval(n); } catch (e) { V.err = 'Stockfish antwortet gerade nicht. Tippe auf „Zug zurück“ und versuche es noch einmal.'; }
+  if (S.v === V && S.view === 'game') render();
+}
+function vBack(V) { V.k = Math.max(0, V.k - 1); V.st.length = V.k + 1; V.sel = null; V.tip = false; V.err = ''; }
+/* Güte eines selbst gespielten Zugs nach dem Verlust an Gewinnchance */
+function vGrade(n, b) { if (n.e == null || b.e == null) return null; if (b.p.split(' ')[0] === n.uci) return 'best'; const l = C.wp(b.e) - (1 - C.wp(n.e)); return l <= .02 ? 'excellent' : l <= .05 ? 'good' : l <= .1 ? 'inaccuracy' : l <= .2 ? 'mistake' : 'blunder'; }
+function vView() {
+  const V = S.v, me = meC(), n = V.st[V.k], b = V.st[V.k - 1], c = V.k ? vGrade(n, b) : null, de = q => C.deSan(q), side = k => [k, k === me ? 'me' : 'op'], opp = turn(n) !== me && !n.over, bestOf = q => q.p ? de(C.pvSan(q.fen, q.p, 1)[0] || '') : '', nx = opp ? bestOf(n) : '';
+  const o = { flip: S.flip, theme: theme(), hl: {}, arrows: [] }, who = {}; let h, t;
+  const hint = nx ? ` Bester Zug für den Gegner: ${nx}.` : opp && !V.err ? ' Ich suche den besten Zug für den Gegner …' : ''; if (nx) who[nx] = side(turn(n));
+  if (!V.k) { h = '<h3>Eigene Züge spielen</h3>'; t = (V.sel ? 'Tippe auf ein markiertes Feld.' : 'Tippe eine Figur an und dann ihr Zielfeld.') + (hint || ' Danach ziehst du auch für den Gegner.'); }
+  else {
+    const bs = C.BAD.includes(c) ? bestOf(b) : '', mine = n.color === me, p0 = c && vChance(b), p1_ = c && vChance(n); who[de(n.san)] = side(n.color); if (bs) who[bs] = side(n.color);
+    h = `<div class="mvh">${c ? Art.seal(c) : ''}<b class="mono">${esc(de(n.san))}</b><span>${c ? C.CLS[c][0] : ''}</span>${n.e == null ? '' : `<em class="mono">${n.over === 'matt' ? 'Matt' : evStr(turn(n) === 'w' ? n.e : -n.e)}</em>`}</div>`;
+    t = V.err || (!c ? 'Ich prüfe den Zug …' : `${p0 === p1_ ? `Deine Gewinnchance bleibt bei ${p1_} %.` : `Deine Gewinnchance: ${p0} → ${p1_} %.`}${bs ? ` Besser war ${bs}.` : ''}${n.over ? '' : opp ? hint : ' Du bist dran.'}`);
+    if (n.over) t += n.over === 'remis' ? ' Remis.' : mine ? ' Schachmatt, du gewinnst!' : ' Schachmatt, dein Gegner gewinnt.';
+    o.hl[n.uci.slice(0, 2)] = o.hl[n.uci.slice(2, 4)] = c ? Art.COL[c] : '#fbb91f'; if (c) o.badge = [n.uci.slice(2, 4), c];
+  }
+  if (V.k && innerWidth < 380) t = t.replace(/Deine Gewinnchance/g, 'Gewinnchance').replace('Bester Zug für den Gegner', 'Gegner am besten');
+  if (V.sel) { o.hl[V.sel] = '#fbb91f'; o.dots = new ChessLib.Chess(n.fen).moves({ square: V.sel, verbose: true }).map(m => m.to); }
+  if ((V.tip || opp) && n.p) o.arrows.push([n.p.slice(0, 2), n.p.slice(2, 4), Viz.COL[opp ? 'op' : 'me']]);
+  const y = n.e != null ? n : V.st.slice(0, V.k + 1).reverse().find(q => q.e != null) || n, w = y.e == null ? 50 : (turn(y) === 'w' ? C.wp(y.e) : 1 - C.wp(y.e)) * 100;
+  return `${talk(`${h}<div class="tx"><p>${Viz.rich(t, who, [me, 'me'])}</p></div><div class="two"><button class="dark" id="b-vu" ${V.k ? '' : 'disabled'}>Zug zurück</button><button class="go" id="b-vt" ${n.over || opp ? 'disabled' : ''}>Tipp</button></div>`, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${y.e == null ? '' : y.over === 'matt' ? 'Matt' : evStr(turn(y) === 'w' ? y.e : -y.e, 0)}</b></div>${boardSvg('bd', n.fen, o)}<div class="ctl"><button data-vs="-1" aria-label="Zug zurück" ${V.k ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${V.st.slice(1).map((q, j) => `<button ${j + 1 === V.k ? `id="p${S.ply}" aria-current="true"` : ''} data-vk="${j + 1}">${esc(de(q.san))}${(g => g ? Art.seal(g) : '')(vGrade(q, V.st[j]))}</button>`).join('') || '<span class="mut small">Deine Züge</span>'}</div><button data-vs="1" aria-label="Zug vor" ${V.k < V.st.length - 1 ? '' : 'disabled'}>›</button><button class="go" id="b-vq">Zur Partie</button></div><button class="wide" id="b-flip">Brett drehen</button>`;
+}
 
 /* ---------- Training ---------- */
 const solved = () => { try { return new Set(JSON.parse(ls.get('solved') || '[]')); } catch (e) { return new Set(); } };
@@ -673,18 +724,21 @@ async function share() {
 }
 const keep = fn => { fn(); render(); };
 document.addEventListener('click', e => {
-  const sv = e.target.closest('#tb,#cb,#ob'); if (sv) { buzz(); return tapBoard(sv, e); }
+  const sv = e.target.closest('#tb,#cb,#ob,#bd'); if (sv) { buzz(); return tapBoard(sv, e); }
   if (e.target.closest('#long')) return keep(() => S.long = false);
   const b = e.target.closest('button'); if (!b || b.disabled) return; buzz(); if (e.target.matches('.hp') && b.form) return b.form.requestSubmit(); const x = b.dataset, T = S.tc;
-  if (x.v) show(x.v); else if (x.gt) { S.tab = x.gt; S.best = S.long = false; render(); scrollTo(0, 0); } else if (x.g) open_(S.games.find(g => g.id === x.g), x.p ? +x.p : 0);
+  if (x.v) show(x.v); else if (x.gt) { S.v = null; S.tab = x.gt; S.best = S.long = false; render(); scrollTo(0, 0); } else if (x.g) open_(S.games.find(g => g.id === x.g), x.p ? +x.p : 0);
   else if (x.rep) { S.rep = x.rep; S.view = 'coach'; render(); scrollTo(0, 0); const a = document.querySelector('#tabs [aria-pressed=true]'); if (a) $('tabs').scrollLeft = a.offsetLeft - 60; }
   else if (x.mode) keep(() => S.mode = x.mode); else if (x.day) keep(() => S.day = +x.day);
   else if (x.ts) keep(() => Object.assign(T, { side: x.ts, i: 0, m: '', p: '', r: '' })); else if (x.tk) keep(() => Object.assign(T, { cat: x.tk, i: 0, m: '', p: '', r: '' })); else if (x.tp) keep(() => T.i = Math.max(0, T.i + 4 * x.tp));
   else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
   else if (x.gt2) startTrain(x.gt2, null, +x.n); else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
   else if (x.opl) keep(() => S.op.plan += +x.opl); else if (x.os) keep(() => S.op.ply += +x.os); else if (x.op) keep(() => S.op.ply = +x.op); else if (x.ome) keep(() => { S.op.me = x.ome; drStart(); })
+  else if (x.vs || x.vk) keep(() => { const V = S.v; V.k = x.vk ? +x.vk : C.clamp(V.k + +x.vs, 0, V.st.length - 1); V.sel = null; V.tip = false; if (V.st[V.k].e == null) vThink(V); })
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) { goPly(+x.ply); if (x.pb) { S.best = true; S.bk = 0; render(); } } else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
+    'b-vu': () => keep(() => vBack(S.v)), 'b-vq': () => keep(() => { S.v = null; }),
+    'b-vt': async () => { const V = S.v, n = V.st[V.k]; V.tip = !V.tip; render(); if (n.e == null || !n.p) { n.e = null; try { await vEval(n); } catch (e) {} if (S.v === V) render(); } },
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => { S.best = !S.best; S.bk = 0; S.long = false; }), 'b-ln': () => keep(() => { const n = Why.line(D(S.game), S.an.get(S.game.id).raw, RP, S.ply - 1, M(S.game).w ? 'w' : 'b').length; S.bk = ((S.bk || 0) + 1) % n; }), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
     'b-next': () => S.ply < RP.mv.length ? goPly(S.ply + 1) : (S.tab = 'insights', render(), scrollTo(0, 0)),
     'b-key': () => { const d = D(S.game), i = d.cls.findIndex((c, j) => j >= S.ply && ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'].includes(c)); goPly(i < 0 ? RP.mv.length : i + 1); },
@@ -705,7 +759,8 @@ document.addEventListener('click', e => {
   }[b.id] || (() => {}))();
 });
 function tapBoard(sv, e) {
-  const r = sv.getBoundingClientRect(), fl = sv.id === 'cb' ? S.brain.flip : sv.id === 'ob' ? S.op.flip : S.tr.fen.split(' ')[1] === 'b', x = C.clamp((e.clientX - r.left) / r.width * 8 | 0, 0, 7), y = C.clamp((e.clientY - r.top) / r.height * 8 | 0, 0, 7), s = 'abcdefgh'[fl ? 7 - x : x] + (fl ? y + 1 : 8 - y);
+  const r = sv.getBoundingClientRect(), fl = sv.id === 'bd' ? S.flip : sv.id === 'cb' ? S.brain.flip : sv.id === 'ob' ? S.op.flip : S.tr.fen.split(' ')[1] === 'b', x = C.clamp((e.clientX - r.left) / r.width * 8 | 0, 0, 7), y = C.clamp((e.clientY - r.top) / r.height * 8 | 0, 0, 7), s = 'abcdefgh'[fl ? 7 - x : x] + (fl ? y + 1 : 8 - y);
+  if (sv.id === 'bd') return vTap(s);
   if (sv.id === 'cb') { const B = S.brain, ok = s === B.q; ok ? B.ok++ : B.bad++; if (ok) B.q = rnd(B.q); $('br-q').textContent = B.q; $('br-s').textContent = B.ok; sv.innerHTML = Art.board('8/8/8/8/8/8/8/8', { mini: 1, flip: fl, theme: theme(), hl: { [s]: ok ? '#10b981' : '#e5484d' } }); return; }
   if (sv.id === 'ob') { const O = S.op, d = O.dr; if (d.done || !drMine(O, d)) return; const p = d.c.get(s); if (p && p.color === d.c.turn()) return keep(() => { d.sel = d.sel === s ? null : s; d.bad = null; }); if (d.sel && !drMove(d.sel, s)) keep(() => d.sel = null); return; }
   const T = S.tr; if (T.state !== 'play') return; if (T.last) { T.chess = new ChessLib.Chess(T.fen); T.last = null; }
@@ -722,7 +777,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'i-file') { const tx = await Promise.all([...t.files].map(f => f.text())); const js = tx.map(x => { try { return JSON.parse(x).games || []; } catch (e) { return null; } }); if (js.every(Boolean) && js.length) doImport([JSON.stringify({ games: js.flat() })]); else doImport(tx); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'oq') { S.of.q = e.target.value; S.of.n = S.of.fam ? 30 : 12; const d = $('ol'); d.innerHTML = opList(); decorate(d); return; } if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-cnt') { const r = open4(list()).length, v = parseInt(e.target.value); if (v > 0) { ls.set('count', v); $('b-an').textContent = goTxt(want(r)); document.querySelectorAll('[data-cnt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cnt === 'all' ? want(r) === r : +x.dataset.cnt === v)); $('an-t').textContent = `Neueste zuerst${dur(want(r)) ? ', ' + dur(want(r)) : ''}.`; } } else if (e.target.id === 'i-user') S.typed = e.target.value; });
-document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.key === 'ArrowLeft') goPly(S.ply - 1); if (e.key === 'ArrowRight') goPly(S.ply + 1); } });
+document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (S.v) return; if (e.key === 'ArrowLeft') goPly(S.ply - 1); if (e.key === 'ArrowRight') goPly(S.ply + 1); } });
 document.addEventListener('submit', e => { e.preventDefault(); const v = $('i-user').value; $('i-user').blur(); loadUser(v, 6); });
 
 document.addEventListener('touchstart', () => {}, { passive: true }); /* damit iOS den gedrückten Zustand zeigt */

@@ -2,6 +2,7 @@
 
 Web-App, die Chess.com-Partien auswertet:
 
+- **Eigene Züge:** in der Analyse Figuren antippen und für beide Seiten andere Züge spielen, der beste Zug des Gegners wird angezeigt
 - **Coach:** geschätzte Elo, Rating-Verlauf, Winrate, Aktivitätskalender, Taktiksammlung, Reports zu Blundern, Taktik, Eröffnung, Conversion und Uhr
 - **Partie:** Report, Zug-für-Zug-Analyse mit Erklärungen, Insights im Vergleich mit den Gegnern
 - **Training:** Aufgaben aus eigenen Fehlern, dazu ein Spiel zum Lernen der Felder
