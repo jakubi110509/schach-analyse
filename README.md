@@ -23,6 +23,6 @@ Settings → Pages → Branch `main`, Ordner `/ (root)` → Save.
 
 ## Lizenzen
 
-GPLv3 (siehe `LICENSE`). Enthält [Stockfish 10 / stockfish.js](https://github.com/niklasf/stockfish.js) (GPLv3), [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause), [Eröffnungsnamen von Lichess](https://github.com/lichess-org/chess-openings) (CC0) und Figuren von Colin M.L. Burnett (GPLv2+).
+GPLv3 (siehe `LICENSE`). Enthält [Stockfish 10 / stockfish.js](https://github.com/niklasf/stockfish.js) (GPLv3), [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause), [Eröffnungsnamen von Lichess](https://github.com/lichess-org/chess-openings) (CC0) , Figuren von Colin M.L. Burnett (GPLv2+) sowie die Schriften Onest, Syne und JetBrains Mono (OFL 1.1).
 
 Kein Angebot von Chess.com. Zugnoten und Accuracy sind eigene Berechnungen.
