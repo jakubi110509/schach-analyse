@@ -21,6 +21,7 @@ Settings → Pages → Branch `main`, Ordner `/ (root)` → Save.
 - `lessons.js`: Texte der Eröffnungslektionen
 - `open.js`: Logik des Eröffnungstrainers
 - `goal.js`: Elo-Ziel, Ursachen verlorener Punkte und Schwerpunkte
+- `why.js`: erklärt Ideen, Fehler und Pläne aus der Stellung, jede Aussage wird auf dem Brett geprüft
 - `art.js`: Icons, Siegel, Eule und Brett
 - `engine.js`: Stockfish 10 als WebAssembly
 - `demo.js`: Beispielpartien, Computer gegen Computer

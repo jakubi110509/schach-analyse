@@ -366,7 +366,7 @@ const PN = { p: ['den Bauern', 'Der Bauer'], n: ['den Springer', 'Der Springer']
 const AKK = { hanging: 'hängendes Material', fork: 'eine Gabel', pin: 'eine Fesselung', skewer: 'einen Spieß', discovered: 'einen Abzugsangriff', double: 'ein Doppelschach', remove: 'das Beseitigen eines Verteidigers', deflect: 'eine Ablenkung', trapped: 'das Fangen einer Figur', promo: 'eine Umwandlung', combo: 'einen Materialgewinn' };
 function comment(g, d, raw, rp, i, me) {
   const m = rp.mv[i], own = (m.color === 'w') === mine(g, me).w, v = (du, er) => own ? 'Du ' + du : 'Dein Gegner ' + er, op = other(m.color), b0 = board(rp.fens[i]), b1 = board(rp.fens[i + 1]), to = sq(m.to), rank = m.color === 'w' ? +m.to[1] : 9 - m.to[1];
-  const bad = BAD.includes(d.cls[i]), next = d.tac.find(t => t.i === i + 1 && t.c === op), here = d.tac.find(t => t.i === i && t.c === m.color), best = pvSan(rp.fens[i], raw.p[i], 5), S = [];
+  const bad = BAD.includes(d.cls[i]), next = d.tac.find(t => t.i === i + 1 && t.c === op), here = d.tac.find(t => t.i === i && t.c === m.color), S = [];
   const targets = reach(b1, to).filter(s => b1[s] && b1[s].c === op && b1[s].t !== 'k' && (VAL[b1[s].t] > VAL[b1[to].t] || !attackers(b1, s, op).length && b1[s].t !== 'p'));
   if (m.san.includes('#')) S.push(v('setzt matt.', 'setzt matt.'));
   else if (bad && next) S.push(v('erlaubst', 'erlaubt') + ` ${next.mate ? 'ein Matt in ' + next.mate : next.m === 'hanging' ? 'Materialverlust' : AKK[next.m]} nach ${deSan(next.san)}.`);
@@ -386,15 +386,7 @@ function comment(g, d, raw, rp, i, me) {
   else if (m.piece === 'k') S.push(v('ziehst den König.', 'zieht den König.'));
   else if (m.piece === 'p') S.push(v('schiebst einen Bauern vor.', 'schiebt einen Bauern vor.'));
   else S.push(v('stellst', 'stellt') + ` ${PN[m.piece][0]} nach ${m.to}.`);
-  const short = S[0], L = [], me_ = x => Math.round((m.color === 'w' ? x : 100 - x));
-  if (d.cls[i] === 'book') L.push(`Der Zug gehört zur bekannten Theorie: ${opening(g).fam}${opening(g).vari ? ', ' + opening(g).vari : ''}.`);
-  L.push(`${own ? 'Deine Gewinnchance' : 'Die Gewinnchance deines Gegners'}: ${me_(d.ww[i])} % vor dem Zug, ${me_(d.ww[i + 1])} % danach.`);
-  if (best.length && raw.p[i].split(' ')[0] !== m.lan) L.push(`Stockfish spielt lieber ${deSan(best[0])}${best.length > 1 ? ' mit der Folge ' + best.slice(1).map(deSan).join(' ') : ''}.`);
-  if (d.cls[i] === 'great') L.push('Alle anderen Züge waren deutlich schwächer.');
-  if (d.cls[i] === 'sneaky') L.push('Darauf gibt es nur eine gute Antwort, und die ist leicht zu übersehen.');
-  if (bad && raw.p[i + 1]) { const x = pvSan(rp.fens[i + 1], raw.p[i + 1], 3); if (x.length) L.push(`Die stärkste Antwort ist ${x.map(deSan).join(' ')}.`); }
-  const t = bad && next || here; if (t) L.push(info(t)[1]);
-  return { short, long: L };
+  return S[0];
 }
 /* Bild zu einem Motiv: Stellung nach dem Zug plus angegriffene Felder */
 function picture(g, t) {
@@ -430,6 +422,6 @@ function openings(list, me, A) {
   }
   return [...m.values()].map(o => ({ ...o, score: (o.win + o.draw / 2) / o.n, ev: avg(o.ev), acc: avg(o.acc) }));
 }
-const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, explain, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt };
+const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, explain, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt, _b: { board, reach, attackers, see, material, kingOf, tacticAt, motifOf, VAL } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

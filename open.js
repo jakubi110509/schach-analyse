@@ -52,6 +52,7 @@ const note = (fens, mv, i) => { notes(); return NOTE.get(key(fens[i + 1])) || au
 /* Wiederholung in wachsenden Abständen */
 const DAYS = [1, 1, 3, 7, 14, 30, 60];
 const next = (old, clean, now) => { const b = clean ? Math.min(6, (old ? old.b : 0) + 1) : 0; return { b, t: now + DAYS[b] * 864e5 }; };
-return { L, LIB, pick, byId, replay, note, auto, next, plain, key };
+const own = fen => { notes(); return NOTE.get(key(fen)) || null; };
+return { own, L, LIB, pick, byId, replay, note, auto, next, plain, key };
 })();
 if (typeof module !== 'undefined') module.exports = Book;
