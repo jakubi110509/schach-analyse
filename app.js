@@ -142,7 +142,9 @@ async function getPool() {
   return pool = await Promise.all(Array.from({ length: n }, mkw));
 }
 /* Aufträge je Worker nacheinander, damit Training und Hintergrundanalyse sich nicht stören */
-const evalPos = (o, fen, nodes) => { const run = () => rawEval(o, fen, nodes), r = (o.chain || Promise.resolve()).then(run, run); o.chain = r; return r; };
+/* Solange Figuren gleiten, beginnt die Engine keine neue Stellung: Die Rechenkerne gehören dann der Anzeige */
+const idle = async () => { while (film || performance.now() < still) await new Promise(r => setTimeout(r, 120)); };
+const evalPos = (o, fen, nodes) => { const run = () => idle().then(() => rawEval(o, fen, nodes)), r = (o.chain || Promise.resolve()).then(run, run); o.chain = r; return r; };
 const rawEval = (o, fen, nodes) => new Promise((res, rej) => {
   o.out = []; o.fail = rej;
   o.cb = () => {
@@ -521,15 +523,15 @@ function tabInsights(g, d, m) {
 /* „Weiter“: bis zum nächsten Schlüsselmoment, aber höchstens etwa drei Züge je Seite. Die Züge dazwischen werden auf dem Brett vorgespielt. */
 const hop = () => { const e = RP.mv.length, k = D(S.game) ? keyAt(1) ?? e : S.ply + 1; return k - S.ply <= 8 ? k : S.ply + 6; };
 /* Die Züge laufen auf einer eigenen Ebene über dem Brett. Der ganze Ablauf wird vorab geplant, zwischen den Zügen muss die Seite nichts mehr tun. */
-const STEP = 230, GLIDE = 260, LAND = 170, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
-let film = null;
-function cut() { if (!film) return; film.t.forEach(clearTimeout); film.el.remove(); film = null; }
+const STEP = 240, GLIDE = 340, LAND = 250, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+let film = null, still = 0;
+function cut() { if (!film) return; film.t.forEach(clearTimeout); film.el.remove(); film = null; still = performance.now() + 400; document.body.classList.remove('roll'); }
 function roll(a, z, end) {
   cut(); const bd = $('bd'), q = bd.getBoundingClientRect(), w = q.width / 8, el = document.createElement('div'), F = film = { el, t: [], t0: performance.now() }, cls = D(S.game) && D(S.game).cls, back = z < a, n = Math.abs(z - a);
   const pos = k => { const f = k.charCodeAt(0) - 97, r = k[1] - 1; return `translate3d(${(S.flip ? 7 - f : f) * w}px,${(S.flip ? r : 7 - r) * w}px,0)`; }, rook = m => { if (!/^O-O/.test(m.san)) return []; const r = m.to[1]; return /^O-O-O/.test(m.san) ? [['a' + r, 'd' + r]] : [['h' + r, 'f' + r]]; }, col = k => cls && cls[k] ? Art.COL[cls[k]] : '#fbb91f';
   const put = (k, html, css = '') => { const e = document.createElement('div'); e.style.cssText = `width:${w}px;height:${w}px;transform:${pos(k)};${css}`; e.innerHTML = html; el.append(e); return e; }, at = {}, hide = new Set(), fen = RP.fens[back ? z : a], ch = new ChessLib.Chess(fen), pc = (k, c, css) => put(k, `<svg viewBox="0 0 45 45">${PIECES[c]}</svg>`, css), vis = (e, o, ms) => e.animate([{ opacity: o }, { opacity: o }], { delay: ms, duration: 1, fill: 'forwards' });
-  el.className = 'fly'; el.style.cssText = `left:${q.left + scrollX}px;top:${q.top + scrollY}px;width:${q.width}px;height:${q.height}px;border-radius:${getComputedStyle(bd).borderRadius}`;
-  const glide = (e, x, y, ms) => { e.style.zIndex = 2; return e.animate([{ transform: pos(x) }, { transform: pos(y) }], { delay: ms, duration: GLIDE, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'forwards' }); }, take = k => { if (!at[k]) { const c = ch.get(k); at[k] = pc(k, c.color + c.type.toUpperCase()); hide.add(k); } return at[k]; }, tap = ms => F.t.push(setTimeout(tick, ms)); let last, hl = {};
+  el.className = 'fly'; el.style.cssText = `left:${q.left + scrollX}px;top:${q.top + scrollY}px;width:${q.width}px;height:${q.height}px`; document.body.classList.add('roll');
+  const glide = (e, x, y, ms) => { e.style.zIndex = 2; return e.animate([{ transform: pos(x) }, { transform: pos(y) }], { delay: ms, duration: GLIDE, easing: 'cubic-bezier(.42,.05,.5,.97)', fill: 'forwards' }); }, take = k => { if (!at[k]) { const c = ch.get(k); at[k] = pc(k, c.color + c.type.toUpperCase()); hide.add(k); } return at[k]; }, tap = ms => F.t.push(setTimeout(tick, ms)); let last, hl = {};
   if (back) { const m = RP.mv[z]; for (const [x, y] of [[m.from, m.to], ...rook(m)]) { last = glide(take(x), y, x, 0); take(x).style.transform = pos(y); } if (z) hl = { [RP.mv[z - 1].from]: col(z - 1), [RP.mv[z - 1].to]: col(z - 1) }; tap(LAND); }
   else for (let k = 0; k < n; k++) {
     const m = RP.mv[a + k], ms = k * STEP, c = col(a + k), x = m.captured ? /e/.test(m.flags || '') ? m.to[0] + m.from[1] : m.to : '';
@@ -545,7 +547,7 @@ function roll(a, z, end) {
 /* „Weiter“: Blase, Leiste und Balken stehen sofort am Ziel, der Text kommt nach dem letzten Zug */
 function playTo(to) {
   const from = S.ply; if (calm() || !$('bd').animate) return goPly(to); if (to - from < 2) return stepTo(to);
-  const R = S.run = { from, to }; S.best = S.long = false; S.ply = to; render(); R.on = true;
+  const R = S.run = { from, to }; S.best = S.long = false; S.ply = to; document.body.classList.add('roll'); render(); R.on = true;
   roll(from, to, () => { S.run = null; render(); cut(); });
 }
 /* Ein einzelner Zug vor oder zurück: alles ist sofort da, nur die Figur gleitet */
@@ -793,7 +795,7 @@ function render() {
   charts.length = 0; const g = S.view === 'game', tb = $('tabs'), tx = tb ? tb.scrollLeft : 0, kk = [S.view, g ? S.tab + S.game.id : '', S.view === 'coach' ? S.rep : '', S.tr ? 1 : 0, S.view === 'open' ? (S.op ? S.op.line.id + S.op.tab : 'list' + S.of.fam) : '', S.brain && !S.brain.over ? 1 : 0].join('|'); document.body.dataset.v = S.view;
   $('nav').className = g ? 'g' : ''; paint($('nav'), g ? GNAV.map(([k, t, ic]) => `<button data-gt="${k}" ${k === S.tab ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('') : NAV.map(([k, t, ic]) => `<button data-v="${k}" ${k === (S.view === 'open' ? 'train' : S.view) ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('')); const fresh = kk !== shown;
   paint(main, V[S.view](), kk); shown = kk; if (g && S.tab === 'report' && D(S.game)) charts.push(['c-ev', evalChart(S.game, D(S.game))]); drawAll(); strip();
-  if (fresh && $('tabs')) $('tabs').scrollLeft = tx; const b = (g || S.view === 'open' && S.op) && $('p' + (g ? S.ply : S.op.ply)), m = $('mv'); if (b) m.scrollTo({ left: b.offsetLeft - (m.clientWidth - b.offsetWidth) / 2, behavior: fresh || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); else if (m) m.scrollLeft = 0;
+  if (fresh && $('tabs')) $('tabs').scrollLeft = tx; const b = (g || S.view === 'open' && S.op) && $('p' + (g ? S.ply : S.op.ply)), m = $('mv'); if (b) m.scrollTo({ left: b.offsetLeft - (m.clientWidth - b.offsetWidth) / 2, behavior: fresh || S.run || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); else if (m) m.scrollLeft = 0;
 }
 function show(v) { if (v === 'settings' && S.view !== 'settings') { S.back = [S.view, scrollY]; } if (v === 'train' && S.view === 'train') S.tr = null; if (v === 'open') { S.op = null; Object.assign(S.of, { q: '', fam: '', n: 12 }); } S.view = v; S.page = 40; render(); scrollTo(0, 0); }
 function setCount() { const f = $('i-cnt'); if (f) f.value = want(open4(list()).length); render(); }
