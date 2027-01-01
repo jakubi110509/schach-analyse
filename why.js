@@ -145,21 +145,41 @@ function explain(g, d, raw, rp, i, me, note) {
   S.push(['Gewinnchance', `${own ? 'Deine' : 'Die deines Gegners'}: ${isB || cls === 'book' ? `${ch(d.ww[i + 1])} %` : `${ch(d.ww[i])} % vor dem Zug, ${ch(d.ww[i + 1])} % danach`}.`]);
   return { secs: S, reply: rep.length ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '', bestU: pv[0], replyU: rep[0], best: bs, hint: best[0] || '', did, isB };
 }
+/* Ein Zug in Worten: „Läufer nach a4“ */
+const word = m => /^O-O/.test(m.san) ? 'Die Rochade' : `${N[m.piece]} ${m.captured ? 'schlägt auf' : 'nach'} ${m.to}`;
+/* Was ein Fehler konkret gekostet hat: t Überschrift, x was danach passiert, r Merksatz, san vorkommende Züge. Alles aus der Hauptfolge von Stockfish auf dem Brett nachgespielt. */
+function diag(rp, raw, i, me, his, my) {
+  const m = rp.mv[i], op = oth(me), W = word(m), f1 = rp.fens[i + 1], b0 = board(rp.fens[i]), b1 = board(f1), re = pvOf(raw, i + 1), pv = pvOf(raw, i), got = m.captured ? VAL[m.captured] : 0, rs = re.length ? de(C.pvSan(f1, re.join(' '), 1)[0] || '') : '', bs = de(C.pvSan(rp.fens[i], pv.join(' '), 1)[0] || ''), san = [[rs, op], [bs, me]];
+  const folge = L => { san.push(...L.map((s, k) => [s, k % 2 ? me : op])); return `Dein Gegner spielt ${L[0]}.${L.length > 2 ? ` Nach ${L[1]} folgt ${L[2]}${L.length > 4 ? `, nach ${L[3]} dann ${L[4]}` : ''}.` : ''}`; };
+  if (raw.e[i + 1] > 90000) { const n = 100000 - raw.e[i + 1]; return { key: 'matt', t: `${W} erlaubt Matt in ${n}.`, x: `Dein Gegner ${n === 1 ? 'setzt mit' : 'beginnt mit'} ${rs}${n === 1 ? ' matt' : ''}.`, r: 'Prüfe vor jedem Zug alle Schachs, die dein Gegner danach geben kann.', san }; }
+  if (raw.e[i] > 90000) { const n = 100000 - raw.e[i]; return { key: 'mattwin', t: `Du hattest ein Matt in ${n}.`, x: `Statt ${de(m.san)} ${n === 1 ? 'setzt' : 'gewinnt'} ${bs}${n === 1 ? ' sofort matt' : ''}.`, r: 'Rechne jedes Schach zu Ende, wenn der gegnerische König offen steht.', san }; }
+  const z = re.length ? outcome(f1, re) : null, lost = z == null || Math.abs(z) > 50 ? 0 : z - got, zb = pv.length ? outcome(rp.fens[i], pv) : null, win = zb == null || Math.abs(zb) > 50 || zb < 1 || zb + lost < 1 ? 0 : zb;
+  /* Erste Figur, die der Gegner schlägt, ohne dass zurückgeschlagen wird */
+  let v = null; { const c = new Chess(f1), L = [], back = []; let bal = -got; for (let k = 0; k < Math.min(5, re.length); k++) { const y = play(c, re[k]); if (!y) break; L.push(de(y.san)); if (y.captured) bal += (k % 2 ? -1 : 1) * VAL[y.captured]; if (k % 2 && y.captured) back.push(y); if (k % 2 === 0 && y.captured && bal >= 1 && !(re[k + 1] && re[k + 1].slice(2, 4) === y.to)) { v = { s: sq(y.to), t: y.captured, L, back, k }; break; } } }
+  if (lost >= 1 && v) {
+    const vs = nm(v.s), stood = b1[v.s] && b1[v.s].c === me && b1[v.s].t === v.t, what = VAL[v.t] === lost && stood ? acc(v.t) + ' auf ' + vs : mat(lost), R = (x, r, key) => ({ key, t: `${W} kostet dich ${what}.`, x: `${folge(v.L)}${x ? ' ' + x : ''}`, r, san });
+    const defl = v.back.find(y => attackers(b1, v.s, me).includes(sq(y.from)));
+    if (v.k === 0 && vs === m.to) return R(attackers(b1, v.s, me).length ? `${nom(v.t)} ist dort nicht genug gedeckt.` : `${nom(v.t)} ist dort ungedeckt.`, 'Bevor du loslässt: Kann die Figur auf dem neuen Feld geschlagen werden?', 'hin');
+    if (stood && defl) return R(`${nom(defl.piece)} von ${defl.from} muss zurückschlagen und deckt ${vs} dann nicht mehr.`, 'Achte bei jedem Tausch darauf, was die zurückschlagende Figur gedeckt hat.', 'deck');
+    if (stood && see(b0, v.s, op) >= 1) return R(`${nom(v.t)} auf ${vs} war schon vor deinem Zug bedroht.`, 'Kümmere dich zuerst um die Drohung deines Gegners, dann um deinen eigenen Plan.', 'droh');
+    if (stood && attackers(b0, v.s, me).includes(sq(m.from)) && !attackers(b1, v.s, me).includes(sq(m.to))) return R(`Vorher hat ${nom(m.piece).toLowerCase().replace(/ (.)/, (_, c) => ' ' + c.toUpperCase())} ${vs} gedeckt.`, 'Bevor du eine Figur wegziehst: Was hat sie bisher gedeckt?', 'deck');
+    if (his && !['hanging', 'combo'].includes(his.m) && !his.mate) { const s = idea(f1, re[0], re, raw.e[i + 1], m, raw.s[i + 1])[0]; return R(s ? you(s) : '', C.info(his)[1] || 'Rechne die Schlagzüge deines Gegners zu Ende.', 'zu' + his.m); }
+    return R('', v.k ? 'Rechne die Schlagzüge deines Gegners zu Ende, bevor du ziehst.' : 'Prüfe vor jedem Zug, welche deiner Figuren danach geschlagen werden kann.', 'zug');
+  }
+  const good = idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i])[0] || '';
+  if (win >= 1) return { key: 'takt', t: `${W} lässt ${mat(win)} liegen.`, x: `Mit ${bs} hättest du ${mat(win)} gewonnen.${bs.includes('x') || !good || /^Ein ruhiger/.test(good) ? '' : ' ' + good}`, r: my && C.info(my)[1] && my.m !== 'combo' ? C.info(my)[1] : 'Schau vor jedem Zug zuerst auf Schachs und Schlagzüge.', san };
+  const c = new Chess(rp.fens[i]), bm = play(c, pv[0]), s = re.length ? idea(f1, re[0], re, raw.e[i + 1], m, raw.s[i + 1])[0] : '', p = plan(rp.fens[i])[0] || '';
+  return { key: 'pos', t: `Statt ${W.replace(/^Die/, 'der')} war ${bm ? word(bm).replace(/^Die/, 'die') : bs} stärker.`, x: `Dein Gegner antwortet am besten mit ${rs}.${s && !/^Ein ruhiger/.test(s) ? ' ' + you(s) : ''}`, r: /droht Matt|im Schach|angegriffen|nicht genug gedeckt|^Entwickle|Rochade|Freibauer|Im Endspiel/.test(p) ? p : '', rl: 'Darauf kam es an', san };
+}
 /* Fazit: die drei wichtigsten Punkte einer Partie, jedes Thema nur einmal, das Teuerste zuerst.
    t = was tun, x = was in dieser Partie passiert ist, i = passender Zug */
 function three(g, d, raw, rp, M) {
-  const k = M.w ? 0 : 1, me = M.w ? 'w' : 'b', by = new Map(), wv = i => Math.round(M.w ? d.ww[i] : 100 - d.ww[i]), ci = C.clockInfo(g, M.w), no = i => C.no(i) + de(g.san[i]), best = i => de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
+  const k = M.w ? 0 : 1, me = M.w ? 'w' : 'b', by = new Map(), wv = i => Math.round(C.chance((M.w ? d.ww[i] : 100 - d.ww[i]) / 100) * 100), ci = C.clockInfo(g, M.w), no = i => C.no(i) + de(g.san[i]), best = i => de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
   const add = (key, w, t, x, i) => { const e = by.get(key); if (!e) by.set(key, { key, w, top: w, n: 1, t, x, i }); else { e.w += w; e.n++; if (w > e.top) Object.assign(e, { top: w, t, x, i }); } };
   d.loss.forEach((l, i) => {
     if (i % 2 !== k || !C.BAD.includes(d.cls[i]) || !raw.p[i] || raw.p[i].split(' ')[0] === rp.mv[i].lan) return;
-    const his = d.tac.find(t => t.i === i + 1 && t.c !== me), my = d.tac.find(t => t.i === i && t.c === me && !t.found), b = best(i), pv = raw.p[i].split(' '), id = idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i])[0] || '', end = ` Besser war ${b}${/^Ein ruhiger|zurück\.$/.test(id) || !id ? '.' : ': ' + id}`, hit = !!board(rp.fens[i])[sq(pv[0].slice(2, 4))], re = raw.p[i + 1] ? C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '' : '', cost = `Deine Gewinnchance fiel von ${wv(i)} auf ${wv(i + 1)} %.`;
-    if (his) { const nm_ = C.info(his)[0]; add(his.mate ? 'matt' : 'zu' + his.m, l, his.mate ? 'Achte auf Mattdrohungen gegen deinen König.' : his.m === 'hanging' ? 'Lass keine Figur ungedeckt stehen.' : his.m === 'combo' ? 'Prüfe vor deinem Zug die Schachs und Schlagzüge deines Gegners.' : `Achte auf dieses Motiv deines Gegners: ${nm_}.`, `Nach ${no(i)} ${his.mate ? `gab es ein Matt in ${his.mate}` : 'hast du Material verloren'}, es beginnt mit ${de(his.san)}.${end}`, i); }
-    else if (my) add(my.mate ? 'mattwin' : 'takt', l, my.mate ? 'Rechne jedes Schach zu Ende, wenn der gegnerische König offen steht.' : 'Suche bei jedem Zug zuerst nach Schachs, Schlagzügen und Drohungen.', my.mate ? `Statt ${no(i)} hattest du mit ${de(my.san)} ein Matt in ${my.mate}.` : `Statt ${no(i)} gewann ${de(my.san)} ${mat(my.gain)}${my.m === 'combo' ? '' : ` (${C.info(my)[0]})`}.`, i);
-    else if (d.ph[i] === 'o') add('ero', l, 'Spiele die Eröffnung genauer: Figuren ins Spiel bringen, Zentrum halten.', `${no(i)} hat dich zurückgeworfen. ${cost}${end}`, i);
-    else if (d.ph[i] === 'e') add('end', l, 'Rechne im Endspiel genauer und nutze König und Freibauern aktiv.', `${no(i)} war der teuerste Endspielzug. ${cost}${end}`, i);
-    else if (/[x+]/.test(re)) add('mid', l, 'Frage dich vor jedem Zug, was dein Gegner danach vorhat.', `Nach ${no(i)} ist ${de(re)} stark. ${cost}${end}`, i);
-    else if (hit) add('schlag', l, 'Prüfe zuerst, ob du etwas schlagen oder abtauschen kannst.', `Statt ${no(i)} war ${b} möglich. ${cost}${end.replace(/^ Besser war [^:]*(: |\.$)/, ' ')}`.trim(), i);
-    else add('plan', l, 'Überlege dir in ruhigen Stellungen erst einen Plan, bevor du ziehst.', `${no(i)} hat dich zurückgeworfen. ${cost}${end}`, i);
+    const his = d.tac.find(t => t.i === i + 1 && t.c !== me), my = d.tac.find(t => t.i === i && t.c === me && !t.found), z = diag(rp, raw, i, me, his, my);
+    add(z.key === 'pos' ? d.ph[i] : z.key, l, z.t, z.x, i); const e = by.get(z.key === 'pos' ? d.ph[i] : z.key); if (e.i === i) Object.assign(e, { r: z.r, rl: z.rl, san: z.san, cost: wv(i) - wv(i + 1) });
   });
   if (M.score < 1 && d.adv[k] != null) add('conv', .45, 'Bring Gewinnstellungen sicher nach Hause: Drohungen stoppen, dann Figuren tauschen.', `Ab Zug ${(d.adv[k] >> 1) + 1} standest du klar auf Gewinn, am Ende wurde es ${M.score ? 'nur ein Remis' : 'eine Niederlage'}.`, Math.min(d.adv[k], g.san.length) - 1);
   if (ci) {
@@ -175,15 +195,15 @@ function three(g, d, raw, rp, M) {
   const out = [...by.values()].sort((x, y) => y.w - x.w).slice(0, 3), big = [...by.values()].filter(e => !['conv', 'uhr', 'entw', 'roch'].includes(e.key)).sort((x, y) => y.top - x.top)[0];
   /* Der teuerste einzelne Fehler gehört immer dazu, auch wenn sich kleinere summieren */
   if (big && !out.includes(big)) out[out.length - 1] = big;
-  out.forEach(e => { if (e.n > 1 && e.i != null) e.x += ` So etwas kam in der Partie ${e.n}-mal vor.`; });
+  out.forEach(e => { if (e.n > 1 && e.r && !/^[ome]$/.test(e.key)) e.r += ` (In dieser Partie ${e.n}-mal.)`; });
   /* Saubere Partie: kleinere Ungenauigkeiten, dann ehrlich als allgemein gekennzeichnete Tipps */
   const used = new Set(out.map(e => e.i)), small = d.loss.map((l, i) => [l, i]).filter(([l, i]) => i % 2 === k && l > .015 && d.cls[i] !== 'book' && !used.has(i) && raw.p[i]).sort((x, y) => y[0] - x[0]);
-  if (out.length < 3 && small.length) { const i = small[0][1], w = say(idea(rp.fens[i], raw.p[i].split(' ')[0], raw.p[i].split(' '), raw.e[i], rp.mv[i - 1], raw.s[i]), 1); out.push({ key: 'fein', i, t: `Schau dir die Idee von ${best(i)} an.`, x: `${no(i)} war in Ordnung, ${best(i)} aber noch genauer. ${w}` }); }
-  for (const [t, x] of [['Schau vor jedem Zug auf Schachs, Schlagzüge und Drohungen.', 'Mit dieser Gewohnheit bleiben Partien sauber.'], ['Verbessere in ruhigen Stellungen deine schlechteste Figur.', 'So findest du auch ohne Taktik einen guten Plan.'], ['Wiederhole die Eröffnung dieser Partie.', 'Dann sparst du am Anfang Zeit für die schweren Stellungen.']]) if (out.length < 3) out.push({ key: 'allg', i: null, t, x: 'Allgemeiner Tipp: ' + x });
+  if (out.length < 3 && small.length) { const i = small[0][1], w = say(idea(rp.fens[i], raw.p[i].split(' ')[0], raw.p[i].split(' '), raw.e[i], rp.mv[i - 1], raw.s[i]), 1); out.push({ key: 'fein', i, t: `${word(rp.mv[i])} war in Ordnung, es ging aber genauer.`, x: `${no(i)} war gut, ${best(i)} noch etwas besser.`, r: w, rl: 'Die Idee' }); }
+  for (const [t, x] of [['Schau vor jedem Zug auf Schachs, Schlagzüge und Drohungen.', 'Mit dieser Gewohnheit bleiben Partien sauber.'], ['Verbessere in ruhigen Stellungen deine schlechteste Figur.', 'So findest du auch ohne Taktik einen guten Plan.'], ['Wiederhole die Eröffnung dieser Partie.', 'Dann sparst du am Anfang Zeit für die schweren Stellungen.']]) if (out.length < 3) out.push({ key: 'allg', i: null, t, x: 'Allgemeiner Tipp: ' + x, r: '' });
   for (const e of out) {
     if (e.i == null) continue; const i = e.i, pv = pvOf(raw, i), re = pvOf(raw, i + 1)[0];
     if (['conv', 'entw', 'roch'].includes(e.key) || !pv.length) { e.v = [{ cap: 'Die Stellung', ply: i + 1, fen: rp.fens[i + 1], text: e.key === 'entw' ? e.x : '', last: rp.mv[i].lan }]; continue; }
-    const id = say(idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i]), 2); e.who = { played: de(g.san[i]), best: best(i), reply: re ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '' };
+    const id = say(idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i]), 1); e.who = { played: de(g.san[i]), best: best(i), reply: re ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '', san: e.san || [] };
     e.v = [{ cap: 'Gespielt', move: e.who.played, reply: e.who.reply, ply: i + 1, fen: rp.fens[i + 1], uci: re, mine: false, last: rp.mv[i].lan, bad: 1 }, { cap: 'Besser', move: e.who.best, ply: i + 1, b: 1, fen: rp.fens[i], uci: pv[0], mine: true, text: id }];
   }
   return out;

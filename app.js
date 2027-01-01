@@ -496,10 +496,14 @@ function tabAnalysis(g, d) {
   const w = d ? d.ww[i] : 50, strip_ = g.san.map((s, j) => `<button id="p${j + 1}" data-ply="${j + 1}" ${j + 1 === i ? 'aria-current="true"' : ''}>${esc(C.deSan(s))}${d ? Art.seal(d.cls[j]) : ''}</button>`).join('');
   return `${talk(b, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${d ? evTxt(a, i, 0) : ''}</b></div>${boardSvg('bd', fen, o)}<div class="ctl"><button data-s="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${strip_}</div><button data-s="1" aria-label="Zug vor" ${i < RP.mv.length ? '' : 'disabled'}>›</button><button class="go" id="b-next">${i < RP.mv.length ? 'Weiter' : 'Fertig'}</button></div><div class="two"><button id="b-flip">Brett drehen</button><button id="b-key" ${d ? '' : 'disabled'}>Nächster Schlüsselmoment</button></div>`;
 }
+/* Drei Punkte als Liste: nur einer ist offen, mit einem Brett und dem Umschalter „Dein Zug / Besser“ */
 const threeCard = (g, d, m) => {
-  const me = [m.w ? 'w' : 'b', 'me'], op = [m.w ? 'b' : 'w', 'op'];
-  return `<section class="card" id="three"><h3>3 Punkte, die du besser machen kannst</h3><ol class="three">${Why.three(g, d, S.an.get(g.id).raw, RP, m).map(x => { const who = x.who ? { [x.who.reply]: op, [x.who.best]: me, [x.who.played]: me } : {}, R = t => Viz.rich(t, who, me);
-    return `<li><b>${R(x.t)}</b>${x.v ? `<div class="pair ${x.v.length < 2 ? 'one' : ''}">${x.v.map(v => `<button data-ply="${v.ply}" ${v.b ? 'data-pb="1"' : ''} style="--q:${v.bad ? 'var(--loss)' : v.b ? 'var(--win)' : 'var(--line)'}" aria-label="${v.cap}: Stellung öffnen">${boardSvg('', v.fen, Viz.opts(v, { mini: 1, theme: theme(), flip: !m.w }))}<small>${v.cap}${v.move ? ': ' + Viz.rich('mit ' + v.move, who, me).slice(4) : ''}</small>${v.reply ? `<small class="mut">Antwort: ${Viz.rich('mit ' + v.reply, who, op).slice(4)}</small>` : ''}</button>`).join('')}</div>` : ''}<p>${R(x.x)}</p></li>`; }).join('')}</ol><p class="mut small">Tippe auf ein Brett, um die Stellung groß zu sehen.</p></section>`;
+  const me = [m.w ? 'w' : 'b', 'me'], op = [m.w ? 'b' : 'w', 'op'], t = S.th && S.th.id === g.id ? S.th : S.th = { id: g.id, o: 0, b: 0 };
+  return `<section class="card" id="three"><h3>3 Punkte zum Verbessern</h3><div class="pts">${Why.three(g, d, S.an.get(g.id).raw, RP, m).map((x, n) => {
+    const who = {}; if (x.who) { for (const [q, c] of x.who.san) who[q] = c === me[0] ? me : op; Object.assign(who, { [x.who.reply]: op, [x.who.best]: me, [x.who.played]: me }); }
+    const R = q => Viz.rich(q, who, me), on = t.o === n, V_ = x.v || [], v = V_[V_.length > 1 ? t.b : 0];
+    return `<div class="pt"><button class="ph" data-th="${n}" aria-expanded="${on}"><i>${n + 1}</i><span><b>${esc(x.t)}</b>${x.i == null ? '' : `<small class="mut">Zug ${(x.i >> 1) + 1}${x.cost > 0 ? ` · Gewinnchance −${x.cost} %` : ''}</small>`}</span><u>${on ? '−' : '+'}</u></button>${on ? `<div class="pb">${V_.length > 1 ? `<div class="sw"><button data-tb="0" aria-pressed="${!t.b}" style="--q:var(--loss)">Dein Zug</button><button data-tb="1" aria-pressed="${!!t.b}" style="--q:var(--win)">Besser</button></div>` : ''}${v ? `<button class="bb" data-ply="${v.ply}" ${v.b ? 'data-pb="1"' : ''} style="--q:${v.bad ? 'var(--loss)' : v.b ? 'var(--win)' : 'var(--line)'}" aria-label="Stellung in der Analyse öffnen">${boardSvg('', v.fen, Viz.opts(v, { mini: 1, theme: theme(), flip: !m.w }))}</button>` : ''}<div class="px"><p ${v && v.b ? 'aria-hidden="true"' : ''}>${R(x.x)}</p>${V_.length > 1 ? `<p ${v.b ? '' : 'aria-hidden="true"'}>${R(`Besser war ${V_[1].move}.${V_[1].text ? ' ' + V_[1].text : ''}`)}</p>` : ''}</div>${x.r ? `<p class="mk"><b>${x.rl || 'Merke dir'}</b>${R(x.r)}</p>` : ''}</div>` : ''}</div>`;
+  }).join('')}</div></section>`;
 };
 function tabInsights(g, d, m) {
   if (!d) return talk('<p>Einen Moment noch.</p>') + waiting();
@@ -760,6 +764,8 @@ document.addEventListener('click', e => {
   else if (x.cnt) { ls.set('count', x.cnt); setCount(); } else if (x.inc) { ls.set('count', want(open4(list()).length) + +x.inc); setCount(); }
   else if (x.gt2) startTrain(x.gt2, null, +x.n); else if (x.ol) openLesson(x.ol, x.oc); else if (x.ov) { opGo(x.ov); render(); scrollTo(0, 0); } else if (x.oln) { S.op.line = Book.byId(x.oln); opLoad(); opTab('moves'); } else if (x.ot) opTab(x.ot); else if (x.ofam) { S.op = null; Object.assign(S.of, { fam: x.ofam, q: '', n: 30 }); render(); scrollTo(0, 0); }
   else if (x.opl) keep(() => S.op.plan += +x.opl); else if (x.os) keep(() => S.op.ply += +x.os); else if (x.op) keep(() => S.op.ply = +x.op); else if (x.ome) keep(() => { S.op.me = x.ome; drStart(); })
+  else if (x.th) keep(() => { S.th.o = S.th.o === +x.th ? -1 : +x.th; S.th.b = 0; })
+  else if (x.tb) keep(() => { S.th.b = +x.tb; })
   else if (x.vs || x.vk) keep(() => { const V = S.v; V.k = x.vk ? +x.vk : C.clamp(V.k + +x.vs, 0, V.st.length - 1); V.sel = null; if (V.st[V.k].e == null) vThink(V); })
   else if (x.s) goPly(S.ply + +x.s); else if (x.ply) { goPly(+x.ply); if (x.pb) { S.best = true; S.bk = 0; render(); } } else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
