@@ -77,7 +77,17 @@ async function pull(quiet) {
     status(`${S.neu || 'Noch keine neue Partie bei Chess.com.'} Stand ${hm()} Uhr.`);
   } catch (e) { hold = Date.now() + 120000; lastPull = e.http ? hold : 0; if (!quiet) status(e.http ? `Chess.com antwortet gerade nicht (Fehler ${e.http}). Du siehst die gespeicherten Partien.` : 'Chess.com ist gerade nicht erreichbar. Du siehst die gespeicherten Partien.'); } finally { S.loading = false; }
 }
-const back = () => { since = Date.now(); S.neu = ''; pull(); };
+const back = () => { since = Date.now(); S.neu = ''; fresh(); pull(); };
+/* Neue Version der App: Der Browser hebt alte Dateien bis zu zehn Minuten auf. Deshalb hier selbst nachsehen und einmal neu laden, aber nie mitten in einer Partie oder Übung. */
+const BUILD = (document.querySelector('meta[name=build]') || {}).content || '';
+async function fresh() {
+  if (!BUILD || !/^http/.test(location.protocol)) return;
+  try {
+    const t = await (await fetch(location.pathname, { cache: 'reload' })).text(), m = /<meta name="build" content="(\w+)"/.exec(t); if (!m || m[1] === BUILD) return;
+    if (!['home', 'games', 'coach', 'settings'].includes(S.view) || /INPUT|SELECT/.test((document.activeElement || {}).tagName) || sessionStorage.getItem('sa.neu') === m[1]) return;
+    sessionStorage.setItem('sa.neu', m[1]); location.reload();
+  } catch (e) {}
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
 addEventListener('pageshow', e => { if (e.persisted) back(); });
 setInterval(() => { if (!document.hidden && Date.now() > hold && Date.now() - lastPull >= (Date.now() - since < 600000 ? 45000 : 180000)) pull(true); }, 5000);
@@ -335,7 +345,7 @@ const V = {
     const u = S.demo ? S.typed || ls.get('user') || '' : S.me, t = new Date(), ms = [0, 1, 2, 3, 4, 5].map(i => new Date(t.getFullYear(), t.getMonth() - i, 1));
     return `<p><button id="b-back">‹ Zurück</button></p><h1>Einstellungen</h1><p id="status" class="small mut" role="status">${esc(S.st || '')}</p><section class="card"><h3>Analyse und Brett</h3><label>Analysetiefe ${sel('s-lev', 'Analysetiefe', [['fast', 'Schnell'], ['std', 'Standard'], ['deep', 'Gründlich, dauert länger']], ls.get('level') || 'std')}</label><label>Automatisch beim Laden analysieren ${sel('s-auto', 'Automatisch analysieren', [[0, 'Keine'], [5, 'Die 5 neuesten'], [10, 'Die 10 neuesten'], [20, 'Die 20 neuesten'], [50, 'Die 50 neuesten']], auto())}</label><label>Brettfarbe ${sel('s-th', 'Brettfarbe', [['blue', 'Blau'], ['grey', 'Grau'], ['green', 'Grün'], ['wood', 'Holz']], theme())}</label><label>Haptik ${sel('s-hap', 'Haptik', [['1', 'An'], ['0', 'Aus']], hapOn() ? '1' : '0')}</label><p class="small mut">Die Tiefe gilt für neue Analysen. Alles bleibt in diesem Browser gespeichert.</p>${S.demo ? '' : '<button class="wide" id="b-more">Ältere Partien von Chess.com laden</button>'}</section>
     <section class="card"><h3>Partien importieren</h3><p>Falls das Laden über den Namen nicht klappt, zum Beispiel in der Claude-Ansicht:</p>${u ? `<p>1. Monat von <strong>${esc(u)}</strong> herunterladen</p><div class="months">${ms.map(d => `<a class="btn" target="_blank" rel="noopener" href="${API}${encodeURIComponent(u.toLowerCase())}/games/${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, 0)}/pgn">${d.toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })}</a>`).join('')}</div>` : '<p>Gib zuerst auf der Startseite deinen Namen ein und tippe auf Laden.</p>'}<p>2. Dateien auswählen</p><p><input type="file" id="i-file" multiple aria-label="PGN-Dateien"></p><p>Oder PGN einfügen</p><p><textarea id="i-pgn" rows="4" aria-label="PGN-Text"></textarea></p><button class="go wide" id="b-paste">Text importieren</button><p id="imp-msg" role="alert"></p></section>
-    <section class="small mut"><p>Zugnoten, Accuracy und geschätzte Elo sind eigene Berechnungen und weichen von Chess.com ab. Diese App gehört weder zu Chess.com noch zu Chessigma.</p><p>Stockfish 10 (<a href="https://github.com/niklasf/stockfish.js">GPLv3, Quellcode</a>), chess.js (BSD), Eröffnungsnamen von Lichess (CC0), Figuren von Colin M.L. Burnett (GPLv2+), Schriften Onest, Syne und JetBrains Mono (OFL).</p></section>`;
+    <section class="small mut"><p>Zugnoten, Accuracy und geschätzte Elo sind eigene Berechnungen und weichen von Chess.com ab. Diese App gehört weder zu Chess.com noch zu Chessigma.${BUILD ? ` Version ${BUILD}.` : ''}</p><p>Stockfish 10 (<a href="https://github.com/niklasf/stockfish.js">GPLv3, Quellcode</a>), chess.js (BSD), Eröffnungsnamen von Lichess (CC0), Figuren von Colin M.L. Burnett (GPLv2+), Schriften Onest, Syne und JetBrains Mono (OFL).</p></section>`;
   },
   game: gameView, train: trainView, brain: brainView, open: openView
 };
@@ -803,6 +813,6 @@ decorate($('strip'));
   const u = ls.get('user') || await get('me'), old = u ? await get('user:' + u.toLowerCase()) : null;
   if (old) { await setGames(old.name || u, Object.values(old.months).flat()); S.months = Math.max(6, Object.keys(old.months).filter(k => k !== 'import').length); }
   else { const gs = C.parseMany(DEMO.pgn); gs.forEach((g, i) => S.an.set(g.id, { raw: DEMO.raw[i], d: C.derive(g, DEMO.raw[i]) })); await setGames('Demo-Konto', gs, true); }
-  ready(); render(); if (old) { enqueue(list().slice(0, auto())); pull(); }
+  ready(); render(); fresh(); if (old) { enqueue(list().slice(0, auto())); pull(); }
 })();
 }
