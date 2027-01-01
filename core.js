@@ -253,7 +253,7 @@ const CLS = {
   inaccuracy: ['Ungenau', '?!'], mistake: ['Fehler', '?'], miss: ['Verpasst', '×'], blunder: ['Blunder', '??']
 };
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
-const VERSION = 8;
+const VERSION = 9;
 function replay(g) {
   const c = new (ChessCls())(), fens = [c.fen()], mv = [], legal = [];
   for (const s of g.san) { legal.push(c.moves().length); let m; try { m = c.move(s); } catch (e) { break; } mv.push(m); fens.push(c.fen()); }
@@ -287,7 +287,9 @@ function classify(x) {
     if (sac) c = 'brilliant';
   }
   /* Großartig: der einzige gute Zug, und er ist nicht naheliegend. Angegriffene Figuren retten, Schach abwehren, Material einsammeln und umwandeln zählt nicht. */
-  const foe = other(m.color), obvious = () => m.promotion || m.captured && (see(b0, to, m.color) >= 1 || m.captured !== 'p' && VAL[m.captured] >= VAL[m.piece]) || attackers(b0, kingOf(b0, m.color), foe).length || b0.some((q, k) => q && q.c === m.color && 'nbrq'.includes(q.t) && see(b0, k, foe) >= 1);
+  /* Greift der Zug gedeckt oder ungestört genau eine Figur neu an (etwa Springer gegen Dame), liegt er auf der Hand */
+  const tempo = () => { const hit = b1.map((q, k) => q && q.c !== m.color && !'pk'.includes(q.t) && see(b1, k, m.color) >= 1 && attackers(b1, k, m.color).includes(to) && !(b0[k] && see(b0, k, m.color) >= 1) ? k : -1).filter(k => k >= 0); return hit.length === 1 && see(b1, to, other(m.color)) < 1; };
+  const foe = other(m.color), obvious = () => m.promotion || m.captured && (see(b0, to, m.color) >= 1 || m.captured !== 'p' && VAL[m.captured] >= VAL[m.piece]) || attackers(b0, kingOf(b0, m.color), foe).length || b0.some((q, k) => q && q.c === m.color && 'nbrq'.includes(q.t) && see(b0, k, foe) >= 1) || tempo();
   if (c === 'best' && !mate && !recap && e < 700 && x.legal > 3 && w2 != null && W - w2 > .15 && w1 > .35 && w2 < .85 && !obvious()) c = 'great';
   /* Listig: guter ruhiger Zug, auf den es nur eine brauchbare, nicht offensichtliche Antwort gibt */
   if ((c === 'best' || c === 'excellent' || c === 'good') && !m.captured && !/[+#]/.test(m.san) && x.s1 != null && x.p1) {

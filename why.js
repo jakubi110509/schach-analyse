@@ -70,7 +70,7 @@ function idea(fen, uci, pv, ev, prev, second) {
   if (m.piece === 'p' && !m.promotion) {
     if (passed(b1, to) && rel(to, me) >= 3) add(54, `Der Freibauer rückt vor. Kein gegnerischer Bauer kann ihn mehr aufhalten, noch ${7 - rel(to, me)} ${7 - rel(to, me) === 1 ? 'Schritt' : 'Schritte'} bis zur Umwandlung.`);
     const kick = reach(b1, to).filter(s => b1[s] && b1[s].c === op && !'pk'.includes(b1[s].t)); if (kick.length === 1 && !thr.length && safe) add(56, `Der Bauer vertreibt ${at(b1, kick[0])}.`);
-    const lev = reach(b1, to).filter(s => b1[s] && b1[s].c === op && b1[s].t === 'p'); if (lev.length && !m.captured) add(47, `Ein Bauernhebel: Er greift den Bauern auf ${nm(lev[0])} an und will Linien öffnen.`);
+    const lev = reach(b1, to).filter(s => b1[s] && b1[s].c === op && b1[s].t === 'p'); if (lev.length && !m.captured) add(47, see(b1, lev[0], me) >= 1 ? `Ein Bauernhebel: Er greift den Bauern auf ${nm(lev[0])} an und will Linien öffnen.` : `Ein Bauernhebel: Er bietet den Tausch gegen den Bauern auf ${nm(lev[0])} an, um Linien zu öffnen.`);
     if (MID.includes(to) && ply < 30) add(45, 'Nimmt sich Raum im Zentrum. Von dort aus haben die eigenen Figuren mehr Felder.');
     else if (ctr.length && ply < 30) add(40, `Kontrolliert ${und(ctr.map(nm))} im Zentrum.`);
     const K = kingOf(b1, me), home = rel(K, me) === 0; if (home && [6, 7, 1, 0, 2].includes(K & 7) && Math.abs((K & 7) - f) <= 1 && 'ah'.includes(m.to[0]) && ply > 14) add(35, 'Gibt dem König ein Luftloch gegen Matt auf der Grundreihe.');
@@ -84,7 +84,9 @@ function idea(fen, uci, pv, ev, prev, second) {
   if (t === 'k' && !cast && end && noQ && !chk0) { const d = s => Math.max(Math.abs((s & 7) - 3.5), Math.abs((s >> 3) - 3.5)); if (d(to) < d(from)) add(46, 'Der König geht Richtung Zentrum. Im Endspiel ist er eine starke Figur und soll mithelfen.'); }
   if ('nbrq'.includes(t) && !cast && !m.promotion && !m.captured && safe) { const a = reach(b0, from).filter(s => !b0[s]).length, z = reach(b1, to).filter(s => !b1[s]).length; if (z >= a + 3) add(30, `${nom(t)} hat auf ${m.to} mehr Wirkung: ${z} freie Felder statt ${a}.`); }
   if (!m.captured && !cast) {
-    const was = reach(b0, from), now = reach(b1, to), fresh = now.filter(x => !was.includes(x)), pr = fresh.filter(x => b1[x] && b1[x].c === op && b1[x].t !== 'k' && !thr.includes(x) && !hits.includes(x));
+    /* Druck heißt: mindestens zwei Angreifer und nicht mehr Verteidiger, oder nur der König deckt. Ein angebotener Figurentausch zählt nicht. */
+    const pressed = x => { const A = attackers(b1, x, me), V = attackers(b1, x, op); return b1[x].t !== t && !reach(b1, x).includes(to) && (A.length > 1 && A.length >= V.length || V.length === 1 && b1[V[0]].t === 'k'); };
+    const was = reach(b0, from), now = reach(b1, to), fresh = now.filter(x => !was.includes(x)), pr = fresh.filter(x => b1[x] && b1[x].c === op && b1[x].t !== 'k' && !thr.includes(x) && !hits.includes(x) && pressed(x));
     if (safe && pr.length && m.piece !== 'p') add(42, `Macht Druck auf ${at(b1, pr[0])}.`);
     const kz = reach(b1, kingOf(b1, op)), near = l => l.filter(x => kz.includes(x)).length; if (safe && 'nbrq'.includes(t) && near(now) >= 2 && near(now) > near(was)) add(41, 'Zielt auf die Felder rund um den gegnerischen König.');
     const cov = all(x => b1[x] && b1[x].c === me && x !== to && 'nbrp'.includes(b1[x].t) && now.includes(x) && !was.includes(x) && attackers(b1, x, op).length > 0); if (safe && cov.length && !held.length) add(36, `Deckt ${at(b1, cov[0])} zusätzlich.`);

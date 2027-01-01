@@ -520,24 +520,41 @@ function tabInsights(g, d, m) {
 }
 /* „Weiter“: bis zum nächsten Schlüsselmoment, aber höchstens etwa drei Züge je Seite. Die Züge dazwischen werden auf dem Brett vorgespielt. */
 const hop = () => { const e = RP.mv.length, k = D(S.game) ? keyAt(1) ?? e : S.ply + 1; return k - S.ply <= 8 ? k : S.ply + 6; };
-/* Blase, Leiste und Balken springen sofort ans Ziel, danach ändert sich nur noch das Brett: So bleibt das Gleiten flüssig. */
-const STEP = 190;
+/* Die Züge laufen auf einer eigenen Ebene über dem Brett. Der ganze Ablauf wird vorab geplant, zwischen den Zügen muss die Seite nichts mehr tun. */
+const STEP = 230, GLIDE = 260, LAND = 170, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+let film = null;
+function cut() { if (!film) return; film.t.forEach(clearTimeout); film.el.remove(); film = null; }
+function roll(a, z, end) {
+  cut(); const bd = $('bd'), q = bd.getBoundingClientRect(), w = q.width / 8, el = document.createElement('div'), F = film = { el, t: [], t0: performance.now() }, cls = D(S.game) && D(S.game).cls, back = z < a, n = Math.abs(z - a);
+  const pos = k => { const f = k.charCodeAt(0) - 97, r = k[1] - 1; return `translate3d(${(S.flip ? 7 - f : f) * w}px,${(S.flip ? r : 7 - r) * w}px,0)`; }, rook = m => { if (!/^O-O/.test(m.san)) return []; const r = m.to[1]; return /^O-O-O/.test(m.san) ? [['a' + r, 'd' + r]] : [['h' + r, 'f' + r]]; }, col = k => cls && cls[k] ? Art.COL[cls[k]] : '#fbb91f';
+  const put = (k, html, css = '') => { const e = document.createElement('div'); e.style.cssText = `width:${w}px;height:${w}px;transform:${pos(k)};${css}`; e.innerHTML = html; el.append(e); return e; }, at = {}, hide = new Set(), fen = RP.fens[back ? z : a], ch = new ChessLib.Chess(fen), pc = (k, c, css) => put(k, `<svg viewBox="0 0 45 45">${PIECES[c]}</svg>`, css), vis = (e, o, ms) => e.animate([{ opacity: o }, { opacity: o }], { delay: ms, duration: 1, fill: 'forwards' });
+  el.className = 'fly'; el.style.cssText = `left:${q.left + scrollX}px;top:${q.top + scrollY}px;width:${q.width}px;height:${q.height}px;border-radius:${getComputedStyle(bd).borderRadius}`;
+  const glide = (e, x, y, ms) => { e.style.zIndex = 2; return e.animate([{ transform: pos(x) }, { transform: pos(y) }], { delay: ms, duration: GLIDE, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'forwards' }); }, take = k => { if (!at[k]) { const c = ch.get(k); at[k] = pc(k, c.color + c.type.toUpperCase()); hide.add(k); } return at[k]; }, tap = ms => F.t.push(setTimeout(tick, ms)); let last, hl = {};
+  if (back) { const m = RP.mv[z]; for (const [x, y] of [[m.from, m.to], ...rook(m)]) { last = glide(take(x), y, x, 0); take(x).style.transform = pos(y); } if (z) hl = { [RP.mv[z - 1].from]: col(z - 1), [RP.mv[z - 1].to]: col(z - 1) }; tap(LAND); }
+  else for (let k = 0; k < n; k++) {
+    const m = RP.mv[a + k], ms = k * STEP, c = col(a + k), x = m.captured ? /e/.test(m.flags || '') ? m.to[0] + m.from[1] : m.to : '';
+    if (n === 1) hl = { [m.from]: c, [m.to]: c }; else for (const s of [m.from, m.to]) { const h = put(s, '', `background:${c};opacity:0`); vis(h, .62, ms); if (k < n - 1) vis(h, 0, ms + STEP); }
+    if (x) { vis(take(x), 0, ms + LAND); delete at[x]; }
+    for (const [f, t] of [[m.from, m.to], ...rook(m)]) { const e = take(f); last = glide(e, f, t, ms); delete at[f]; at[t] = e; }
+    if (m.promotion) { vis(at[m.to], 0, ms + GLIDE); const e = at[m.to] = pc(m.to, m.color + m.promotion.toUpperCase(), 'opacity:0'); vis(e, 1, ms + GLIDE); }
+    tap(ms + LAND);
+  }
+  el.insertAdjacentHTML('afterbegin', `<svg class="bg" viewBox="0 0 360 360">${Art.board(fen, { flip: S.flip, theme: theme(), hl, hide: [...hide] })}</svg>`); document.body.append(el);
+  last.onfinish = () => { if (film === F) end(); };
+}
+/* „Weiter“: Blase, Leiste und Balken stehen sofort am Ziel, der Text kommt nach dem letzten Zug */
 function playTo(to) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches || !$('bd').animate) return goPly(to);
-  const from = S.ply, R = S.run = { to, at: from, top: [] }; S.best = S.long = false; S.ply = to; render(); R.on = true;
-  const bd = $('bd'), q = bd.getBoundingClientRect(), w = q.width / 8, x0 = q.left + scrollX, y0 = q.top + scrollY, cls = D(S.game) && D(S.game).cls;
-  const xy = k => { const f = k.charCodeAt(0) - 97, n = k[1] - 1; return `translate3d(${(S.flip ? 7 - f : f) * w}px,${(S.flip ? n : 7 - n) * w}px,0)`; };
-  (function step() {
-    if (S.run !== R) return;
-    if (R.at >= to) { halt(); return render(); }
-    const m = RP.mv[R.at], col = cls ? Art.COL[cls[R.at]] : '#fbb91f', go = [[m.from, m.to, m.piece]], n = m.to[1]; if (/^O-O/.test(m.san)) go.push(/^O-O-O/.test(m.san) ? ['a' + n, 'd' + n, 'r'] : ['h' + n, 'f' + n, 'r']);
-    const top = go.map(([a, b, p]) => { const e = document.createElement('div'); e.className = 'fly'; e.style.cssText = `left:${x0}px;top:${y0}px;width:${w}px;height:${w}px;transform:${xy(b)}`; e.innerHTML = `<svg viewBox="0 0 45 45">${PIECES[m.color + p.toUpperCase()]}</svg>`; document.body.append(e); return [e, e.animate([{ transform: xy(a) }, { transform: xy(b) }], { duration: STEP, easing: 'cubic-bezier(.35,0,.35,1)' })]; });
-    bd.innerHTML = Art.board(RP.fens[R.at], { flip: S.flip, theme: theme(), hl: { [m.from]: col, [m.to]: col }, hide: go.map(x => x[0]) });
-    R.top.forEach(e => e.remove()); R.top = top.map(x => x[0]); R.at++; top[0][1].onfinish = step;
-  })();
+  const from = S.ply; if (calm() || !$('bd').animate) return goPly(to); if (to - from < 2) return stepTo(to);
+  const R = S.run = { from, to }; S.best = S.long = false; S.ply = to; render(); R.on = true;
+  roll(from, to, () => { S.run = null; render(); cut(); });
+}
+/* Ein einzelner Zug vor oder zurück: alles ist sofort da, nur die Figur gleitet */
+function stepTo(to) {
+  const from = S.ply, go = S.tab === 'analysis' && !S.v && !S.best && $('bd') && $('bd').animate && !calm(); goPly(to);
+  if (go && Math.abs(S.ply - from) === 1) roll(from, S.ply, cut);
 }
 /* Beendet das Vorspielen beim zuletzt gezeigten Zug */
-function halt() { const R = S.run; if (!R) return; S.run = null; S.ply = R.at; R.top.forEach(e => e.remove()); }
+function halt() { const R = S.run; if (R) { S.run = null; S.ply = Math.min(R.to, R.from + 1 + Math.floor((performance.now() - film.t0) / STEP)); } cut(); }
 function goPly(i) { halt(); S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
 
 /* ---------- Eigene Züge ausprobieren ----------
@@ -728,6 +745,13 @@ function decorate(el) {
 }
 const buzz = () => { if (!SWITCH && hapOn() && navigator.vibrate) try { navigator.vibrate(8); } catch (e) {} };
 
+/* Leichtes Tippen, wenn eine Figur landet: auf dem iPhone über einen unsichtbaren Schalter, sonst über die Vibration */
+let knob = null;
+function tick() {
+  if (!hapOn()) return; if (!SWITCH) return buzz();
+  if (!knob) { knob = document.createElement('label'); knob.className = 'knob'; knob.setAttribute('aria-hidden', 'true'); knob.innerHTML = '<input type="checkbox" switch tabindex="-1">'; knob.addEventListener('click', e => e.stopPropagation()); document.body.append(knob); }
+  knob.click();
+}
 /* Wischen ist kein Tippen: Bewegt sich der Finger oder rollt die Seite noch, wird der Knopf nicht ausgelöst */
 let touch = null, rolled = 0, block = 0;
 const lift = () => { if (touch && touch.hp) { const i = touch.hp; setTimeout(() => { i.disabled = false; }, 400); } if (touch && touch.moved) block = Date.now() + 400; touch = null; setTimeout(() => { if (!touch) document.body.classList.remove('scr'); }, 400); };
@@ -781,6 +805,7 @@ const keep = fn => { fn(); render(); };
 document.addEventListener('click', e => {
   /* Ein Tippen beim Vorspielen hält an; nochmal „Weiter“ springt gleich ans Ziel */
   if (S.run && e.target.closest('button,#bd')) { const to = S.run.to; halt(); if (e.target.closest('#b-next')) { buzz(); return goPly(to); } render(); }
+  if (e.target.closest('button,#bd')) cut();
   const sv = e.target.closest('#tb,#cb,#ob,#bd'); if (sv) { buzz(); return tapBoard(sv, e); }
   if (e.target.closest('#long')) return keep(() => S.long = false);
   const b = e.target.closest('button'); if (!b || b.disabled) return; buzz(); if (e.target.matches('.hp') && b.form) return b.form.requestSubmit(); const x = b.dataset, T = S.tc;
@@ -794,7 +819,7 @@ document.addEventListener('click', e => {
   else if (x.th) keep(() => { S.th.o = S.th.o === +x.th ? -1 : +x.th; S.th.b = 0; })
   else if (x.tb) keep(() => { S.th.b = +x.tb; })
   else if (x.vs || x.vk) keep(() => { const V = S.v; V.k = x.vk ? +x.vk : C.clamp(V.k + +x.vs, 0, V.st.length - 1); V.sel = null; if (V.st[V.k].e == null) vThink(V); })
-  else if (x.s) goPly(S.ply + +x.s); else if (x.ply) { goPly(+x.ply); if (x.pb) { S.best = true; S.bk = 0; render(); } } else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
+  else if (x.s) stepTo(S.ply + +x.s); else if (x.ply) { goPly(+x.ply); if (x.pb) { S.best = true; S.bk = 0; render(); } } else if (x.tr) startTrain(x.tr); else if (x.br) startBrain(x.br);
   else ({
     'b-vu': () => keep(() => vBack(S.v)), 'b-vq': () => keep(() => { S.v = null; }),
     'b-vt': () => { const V = S.v, n = V.st[V.k]; if (n.p && !n.over) vPlay(V, n.p.split(' ')[0]); },
@@ -837,7 +862,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'i-file') { const tx = await Promise.all([...t.files].map(f => f.text())); const js = tx.map(x => { try { return JSON.parse(x).games || []; } catch (e) { return null; } }); if (js.every(Boolean) && js.length) doImport([JSON.stringify({ games: js.flat() })]); else doImport(tx); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'oq') { S.of.q = e.target.value; S.of.n = S.of.fam ? 30 : 12; const d = $('ol'); d.innerHTML = opList(); decorate(d); return; } if (e.target.id === 'q') { S.find = e.target.value; const v = document.createElement('div'); v.innerHTML = V.games(); $('gl').innerHTML = v.querySelector('#gl').innerHTML; } else if (e.target.id === 'i-cnt') { const r = open4(list()).length, v = parseInt(e.target.value); if (v > 0) { ls.set('count', v); $('b-an').textContent = goTxt(want(r)); document.querySelectorAll('[data-cnt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cnt === 'all' ? want(r) === r : +x.dataset.cnt === v)); $('an-t').textContent = `Neueste zuerst${dur(want(r)) ? ', ' + dur(want(r)) : ''}.`; } } else if (e.target.id === 'i-user') S.typed = e.target.value; });
-document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (S.v) return; if (e.key === 'ArrowLeft') goPly(S.ply - 1); if (e.key === 'ArrowRight') goPly(S.ply + 1); } });
+document.addEventListener('keydown', e => { if (S.view === 'game' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (S.v) return; if (e.key === 'ArrowLeft') stepTo(S.ply - 1); if (e.key === 'ArrowRight') stepTo(S.ply + 1); } });
 document.addEventListener('submit', e => { e.preventDefault(); const v = $('i-user').value; $('i-user').blur(); loadUser(v, 6); });
 
 document.addEventListener('touchstart', () => {}, { passive: true }); /* damit iOS den gedrückten Zustand zeigt */
