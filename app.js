@@ -449,7 +449,7 @@ const REP = {
 
 /* ---------- Partieansicht ---------- */
 let RP = null;
-function open_(g, ply) { if (!g) return; S.v = null; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
+function open_(g, ply) { if (!g) return; S.run = S.v = null; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
 const evStr = (e, sgn = 1) => Math.abs(e) > 90000 ? (e > 0 ? '' : '−') + 'M' + (100000 - Math.abs(e)) : (e > 0 && sgn ? '+' : e < 0 ? '−' : '') + dec(Math.abs(e) / 100, sgn ? 2 : 1);
 const evTxt = (a, i, sgn = 1) => RP.end === -100000 && i === RP.mv.length ? 'Matt' : evStr(a.raw.e[i] * (i % 2 ? -1 : 1), sgn);
 const waiting = () => `<section class="card"><h3 id="ga">Analyse startet …</h3><p class="mut">Stockfish prüft jeden Zug auf deinem Gerät. Du kannst die Partie unter „Analyse“ schon durchklicken.</p></section>`;
@@ -485,6 +485,7 @@ function tabAnalysis(g, d) {
     const k = C.clamp(S.bk || 0, 0, ln.length - 1), x = ln[k]; fen = x.fen; step = x;
     b = `<div class="mvh">${x.done ? '' : Art.seal('best')}<b class="mono">${x.done ? 'Ergebnis' : esc(C.deSan(x.san))}</b><span>${x.done ? '' : k ? x.mine ? 'Du' : 'Gegner' : 'Bester Zug'}</span><em class="mono">${k + 1}/${ln.length}</em></div><div class="tx"><p>${Viz.rich(txt = fit(Why.say(x.idea, 2), room()), {}, side(x.mine))}</p></div><div class="two"><button class="dark" id="b-best" aria-pressed="true">Zurück</button><button class="go" id="b-ln">${x.done ? 'Von vorn' : 'Weiter ›'}</button></div>`;
   }
+  else if (S.run) b = `<div class="mvh">${Art.seal(c)}<b class="mono">${esc(san)}</b><span>${C.CLS[c][0]}</span><em class="mono">${evTxt(a, i)}</em></div><div class="tx"></div><div class="two"><button class="dark" id="b-best" ${a.raw.p[i - 1] ? '' : 'disabled'} aria-pressed="false">${I.crown}Bester</button><button class="go" id="b-long" aria-expanded="false">Erklären</button></div>`;
   else {
     const y = Why.explain(g, d, a.raw, RP, i - 1, M(g).w ? 'w' : 'b', c === 'book' ? Book.own(RP.fens[i]) : null), bad = C.BAD.includes(c), com = C.comment(g, d, a.raw, RP, i - 1, S.me), sh = bad && y.reply && !/erlaub|übersieh/.test(com) ? (lm.color === me ? `Dein Gegner antwortet stark mit ${y.reply}.` : `Du kannst stark mit ${y.reply} antworten.`) : com;
     const own = lm.color === me, who = { [y.reply]: side(!own), [y.best]: side(own), [san]: side(own) }, hf = fit(y.hint, room() - 12 - (sh + y.best).length), hint = (sh + y.best + hf).length < room() - 12 ? hf : '', better = bad && !y.isB && y.best;
@@ -492,12 +493,12 @@ function tabAnalysis(g, d) {
     long = S.long ? `<div class="long" id="long">${Viz.legend}${y.secs.map(([t, x, v]) => `<div class="sec ${v ? '' : 'no'}"><h4>${Viz.rich(t, who, side(own))}</h4>${v ? boardSvg('', v.fen, Viz.opts(v, { mini: 1, flip: S.flip, theme: theme() })) : ''}${Array.isArray(x) ? `<ul>${x.map(q => `<li>${Viz.rich(q, who, side(own))}</li>`).join('')}</ul>` : `<p>${Viz.rich(x, who, side(own))}</p>`}</div>`).join('')}</div>` : '';
     b = `<div class="mvh">${Art.seal(c)}<b class="mono">${esc(san)}</b><span>${C.CLS[c][0]}</span><em class="mono">${evTxt(a, i)}</em></div><div class="tx"><p>${bad ? `${Viz.rich(sh, who, side(own))}${better ? ` <strong>Besser:</strong> ${Viz.rich('Besser: ' + y.best, who).slice(8)}. ${Viz.rich(hint, who, side(own))}` : ''}` : Viz.rich(txt, who, side(own))}</p></div><div class="two"><button class="dark" id="b-best" ${a.raw.p[i - 1] ? '' : 'disabled'} aria-pressed="false">${I.crown}Bester</button><button class="go" id="b-long" aria-expanded="${S.long}">${S.long ? 'Schließen' : 'Erklären'}</button></div>${long}`;
   }
-  let o = { flip: S.flip, theme: theme() }; if (step) { if (step.done) o.hl = { [step.last[0]]: '#5f9d2f', [step.last[1]]: '#5f9d2f' }; else o = Viz.opts({ fen: step.fen, uci: step.uci, mine: step.mine, text: txt }, o); } else if (lm) { const col = c ? Art.COL[c] : '#fbb91f'; o.hl = { [lm.from]: col, [lm.to]: col }; if (c) o.badge = [lm.to, c]; if (vis) { const k = Viz.marks(vis.text, vis.fen, vis.uci); o.rings = k.rings; o.hl = Object.assign(k.hl, o.hl); o.arrows = [...(vis.arrows || []), ...k.arrows]; } }
+  let o = { flip: S.flip, theme: theme() }; if (step) { if (step.done) o.hl = { [step.last[0]]: '#5f9d2f', [step.last[1]]: '#5f9d2f' }; else o = Viz.opts({ fen: step.fen, uci: step.uci, mine: step.mine, text: txt }, o); } else if (lm) { const col = c ? Art.COL[c] : '#fbb91f'; o.hl = { [lm.from]: col, [lm.to]: col }; if (c && !S.run) o.badge = [lm.to, c]; if (vis) { const k = Viz.marks(vis.text, vis.fen, vis.uci); o.rings = k.rings; o.hl = Object.assign(k.hl, o.hl); o.arrows = [...(vis.arrows || []), ...k.arrows]; } }
   const w = d ? d.ww[i] : 50, strip_ = g.san.map((s, j) => `<button id="p${j + 1}" data-ply="${j + 1}" ${j + 1 === i ? 'aria-current="true"' : ''}>${esc(C.deSan(s))}${d ? Art.seal(d.cls[j]) : ''}</button>`).join('');
-  return `${talk(b, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${d ? evTxt(a, i, 0) : ''}</b></div>${boardSvg('bd', fen, o)}<div class="ctl"><button data-s="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${strip_}</div><button data-s="1" aria-label="Zug vor" ${i < RP.mv.length ? '' : 'disabled'}>›</button><button class="go" id="b-next" ${i < RP.mv.length ? 'aria-label="Zum nächsten Schlüsselmoment"' : ''}>${i < RP.mv.length ? 'Weiter' : 'Fertig'}</button></div><div class="two"><button id="b-flip">Brett drehen</button><button id="b-key" ${d && keyAt(-1) ? '' : 'disabled'}>Voriger Schlüsselmoment</button></div>`;
+  return `${talk(b, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${d ? evTxt(a, i, 0) : ''}</b></div>${boardSvg('bd', fen, o)}<div class="ctl"><button data-s="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${strip_}</div><button data-s="1" aria-label="Zug vor" ${i < RP.mv.length ? '' : 'disabled'}>›</button><button class="go" id="b-next" ${i < RP.mv.length ? 'aria-label="Bis zum nächsten Schlüsselmoment vorspielen"' : ''}>${i < RP.mv.length ? 'Weiter' : 'Fertig'}</button></div><div class="two"><button id="b-flip">Brett drehen</button><button id="b-key" ${d && keyAt(-1) ? '' : 'disabled'}>Voriger Schlüsselmoment</button></div>`;
 }
 /* Nächster (1) oder voriger (-1) Schlüsselmoment ab der aktuellen Stellung, null wenn es keinen gibt */
-const KEYS = ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'];
+const KEYS = ['brilliant', 'great', 'sneaky', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 function keyAt(s) { const c = D(S.game).cls; for (let p = S.ply + s; p > 0 && p <= c.length; p += s) if (KEYS.includes(c[p - 1])) return p; return null; }
 /* Drei Punkte als Liste: nur einer ist offen, mit einem Brett und dem Umschalter „Dein Zug / Besser“ */
 const threeCard = (g, d, m) => {
@@ -517,7 +518,23 @@ function tabInsights(g, d, m) {
   return talk(`<p>${w && hi !== w ? `${N[hi[0]]} war deine Stärke. ${w[2] < 50 ? `${N[w[0]]} hat dich am meisten gekostet.` : 'Rundum über dem Schnitt.'}` : 'Das steckt in dieser Partie.'}</p>`) + threeCard(g, d, m) + `<section class="flat"><div class="sh">${I.target}<div><h3>Aus dieser Partie</h3><p class="mut">Taktiken: ${mine_.filter(x => x.ok).length} gefunden, ${mine_.filter(x => !x.ok).length} verpasst, ${al.length} zugelassen</p></div></div><div class="minis">${mine_.map(x => miniCard(x)).join('')}</div>${al.length ? `<h3>Zugelassen</h3><div class="minis">${al.map(x => miniCard(x, false)).join('')}</div>` : ''}</section>
   <section class="flat"><div class="sh">${I.gauge}<h3>Wo du in dieser Partie stehst</h3><span class="mut mono small">vs. ${opp.length ? opp[0] + '–' + opp[opp.length - 1] : 'Gegner'}</span></div>${has.length ? rows.map(([t, ic, v]) => { const c = v == null ? '' : v >= 50 ? 'var(--win)' : v >= 20 ? '#f59e0b' : 'var(--loss)'; return `<div class="stand">${ic}<span>${t}</span><div>${v == null ? '' : `<i style="left:${Math.min(50, v)}%;width:${Math.abs(v - 50)}%;background:${c}"></i><u style="left:${C.clamp(v, 4, 96)}%"></u>`}</div><b style="color:${c || '#888'}">${v == null ? 'zu wenig Daten' : lab(v)}</b></div>`; }).join('') : empty('Braucht mindestens 5 analysierte Partien.')}<p class="mut small">Vergleich mit deinen Gegnern aus ${A.length} analysierten Partien.</p></section>`;
 }
-function goPly(i) { S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
+/* „Weiter“: bis zum nächsten Schlüsselmoment, aber höchstens etwa drei Züge je Seite. Die Züge dazwischen werden auf dem Brett vorgespielt. */
+const hop = () => { const e = RP.mv.length, k = D(S.game) ? keyAt(1) ?? e : S.ply + 1; return k - S.ply <= 8 ? k : S.ply + 6; };
+function playTo(to) {
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return goPly(to);
+  const R = S.run = { to }, g = S.game, ok = () => S.run === R && S.view === 'game' && S.tab === 'analysis' && S.game === g; S.best = S.long = false;
+  (function step() {
+    if (!ok()) { if (S.run === R) S.run = null; return; }
+    if (S.ply >= to) { S.run = null; return render(); }
+    S.ply++; render(); slide(RP.mv[S.ply - 1]); setTimeout(step, S.ply < to ? 420 : 280);
+  })();
+}
+/* Lässt die gezogene Figur (bei der Rochade auch den Turm) auf ihr Feld gleiten */
+function slide(m) {
+  const xy = q => { const f = q.charCodeAt(0) - 97, n = q[1] - 1; return [(S.flip ? 7 - f : f) * 45, (S.flip ? n : 7 - n) * 45]; }, G = (a, b) => { const [x0, y0] = xy(a), [x, y] = xy(b), el = [...$('bd').children].find(n => n.getAttribute('transform') === `translate(${x} ${y})`); if (el && el.animate) el.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], { duration: 240, easing: 'ease-out' }); };
+  G(m.from, m.to); if (/^O-O/.test(m.san)) { const n = m.to[1], l = /^O-O-O/.test(m.san); G((l ? 'a' : 'h') + n, (l ? 'd' : 'f') + n); }
+}
+function goPly(i) { S.run = S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
 
 /* ---------- Eigene Züge ausprobieren ----------
    S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, ein Pfeil zeigt immer den besten Zug (grün: eigener, rot: Gegner) */
@@ -757,6 +774,8 @@ async function share() {
 }
 const keep = fn => { fn(); render(); };
 document.addEventListener('click', e => {
+  /* Ein Tippen beim Vorspielen hält an; nochmal „Weiter“ springt gleich ans Ziel */
+  if (S.run && e.target.closest('button,#bd')) { const to = S.run.to; S.run = null; if (e.target.closest('#b-next')) { buzz(); return goPly(to); } render(); }
   const sv = e.target.closest('#tb,#cb,#ob,#bd'); if (sv) { buzz(); return tapBoard(sv, e); }
   if (e.target.closest('#long')) return keep(() => S.long = false);
   const b = e.target.closest('button'); if (!b || b.disabled) return; buzz(); if (e.target.matches('.hp') && b.form) return b.form.requestSubmit(); const x = b.dataset, T = S.tc;
@@ -775,7 +794,7 @@ document.addEventListener('click', e => {
     'b-vu': () => keep(() => vBack(S.v)), 'b-vq': () => keep(() => { S.v = null; }),
     'b-vt': () => { const V = S.v, n = V.st[V.k]; if (n.p && !n.over) vPlay(V, n.p.split(' ')[0]); },
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => { S.best = !S.best; S.bk = 0; S.long = false; }), 'b-ln': () => keep(() => { const n = Why.line(D(S.game), S.an.get(S.game.id).raw, RP, S.ply - 1, M(S.game).w ? 'w' : 'b').length; S.bk = ((S.bk || 0) + 1) % n; }), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
-    'b-next': () => S.ply < RP.mv.length ? goPly(D(S.game) ? keyAt(1) ?? RP.mv.length : S.ply + 1) : (S.tab = 'insights', render(), scrollTo(0, 0)),
+    'b-next': () => S.ply < RP.mv.length ? playTo(hop()) : (S.tab = 'insights', render(), scrollTo(0, 0)),
     'b-key': () => { const k = keyAt(-1); if (k) goPly(k); },
     'b-back': () => { let y = S.y || 0; if (S.view === 'settings') [S.view, y] = S.back || ['home', 0]; else S.view = S.from; if (S.view === 'game' && !S.game) S.view = 'home'; render(); scrollTo(0, y); },
     'b-learn': () => startTrain('err', S.game), 'b-page': () => keep(() => S.page += 40), 'b-share': share, 'b-more': () => loadUser(S.me, (S.months || 6) * 3), 'b-paste': () => doImport([$('i-pgn').value]),
