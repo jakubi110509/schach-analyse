@@ -4,7 +4,7 @@ const C = Core, I = Art.icon, $ = id => document.getElementById(id), main = $('m
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = x => x == null ? '–' : Math.round(x * 100) + ' %', dec = (x, n = 1) => x == null ? '–' : x.toFixed(n).replace('.', ',');
 const ls = { get(k) { try { return localStorage.getItem('sa.' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('sa.' + k, v); } catch (e) {} } };
-C.loadBook(OPENINGS);
+C.loadBook(OPENINGS, BOOKPOS);
 
 /* ---------- Speicher ---------- */
 const mem = new Map();
@@ -142,19 +142,21 @@ const rawEval = (o, fen, nodes) => new Promise((res, rej) => {
   };
   o.w.postMessage('position fen ' + fen); o.w.postMessage('go nodes ' + nodes);
 });
-const NODES = { fast: 25000, std: 70000, deep: 300000 };
+const NODES = { fast: 25000, std: 70000, deep: 300000 }, FINE = { fast: 70000, std: 200000 };
 async function analyse(g) {
-  const p = await getPool(), rp = C.replay(g), n = rp.fens.length, raw = { e: Array(n), p: Array(n).fill(''), s: Array(n).fill(null), v: 2 }; let next = 0, fin = 0;
+  const p = await getPool(), rp = C.replay(g), n = rp.fens.length, raw = { e: Array(n), p: Array(n).fill(''), s: Array(n).fill(null), v: 2 };
   if (rp.end != null) raw.e[n - 1] = rp.end;
   const lim = rp.end != null ? n - 1 : n, nodes = NODES[ls.get('level')] || NODES.std;
-  await Promise.all(p.map(async o => {
-    while (next < lim) {
-      const i = next++, b = await evalPos(o, rp.fens[i], nodes);
+  const fine = FINE[ls.get('level') || 'std'], run = (L, nodes, from, to) => { let next = 0, fin = 0; return Promise.all(p.map(async o => {
+    while (next < L.length) {
+      const i = L[next++], b = await evalPos(o, rp.fens[i], nodes);
       raw.e[i] = b[0][0]; raw.p[i] = b[0][1].split(' ').slice(0, 12).join(' '); raw.s[i] = b[1] && b[1][0];
-      fin++; $('prog').style.width = (S.done + fin / lim) / Math.max(1, S.total) * 100 + '%';
-      if (S.busy === g && S.view === 'game' && S.game === g && $('ga')) $('ga').textContent = `Analyse läuft: ${Math.round(fin / lim * 100)} %`;
+      const f = from + (to - from) * ++fin / L.length; $('prog').style.width = (S.done + f) / Math.max(1, S.total) * 100 + '%';
+      if (S.busy === g && S.view === 'game' && S.game === g && $('ga')) $('ga').textContent = `Analyse läuft: ${Math.round(f * 100)} %`;
     }
-  }));
+  })); };
+  await run([...Array(lim).keys()], nodes, 0, fine ? .55 : 1);
+  if (fine) { const L = C.shaky(C.derive(g, raw, rp)).filter(i => i < lim); if (L.length) await run(L, fine, .55, 1); }
   const a = { raw, d: C.derive(g, raw, rp) }; S.an.set(g.id, a); if (!S.demo) put('an:' + g.id, a);
 }
 function enqueue(gs, front) {
@@ -417,7 +419,7 @@ const REP = {
   conv(L, A) {
     const X = A.map(g => { const m = M(g), k = m.w ? 0 : 1, d = D(g); return { g, m, up: d.adv[k], dn: d.adv[1 - k] }; }), up = X.filter(x => x.up != null), dn = X.filter(x => x.dn != null), s = (a, v) => a.filter(x => x.m.score === v).length, lost = up.filter(x => x.m.score < 1), saved = dn.filter(x => x.m.score > 0);
     const cum = []; let p = 0; up.forEach((x, i) => { p += x.m.score; cum.push(p / (i + 1) * 100); });
-    return `<h2>Conversion</h2><p class="mut">Gewinnstellung heißt: mindestens 80 % Gewinnchance über zwei Halbzüge.</p>${up.length ? `<div class="big"><div><b>${pct(s(up, 1) / up.length)}</b>deiner Gewinnstellungen gewonnen</div><div><b>${up.length}</b>Partien mit Gewinnstellung</div><div><b>${lost.length}</b>davon nicht gewonnen</div><div><b>${saved.length} von ${dn.length}</b>Verluststellungen gerettet</div></div>
+    return `<h2>Conversion</h2><p class="mut">Gewinnstellung heißt: so viel Vorteil wie etwa vier Bauern, über zwei Halbzüge.</p>${up.length ? `<div class="big"><div><b>${pct(s(up, 1) / up.length)}</b>deiner Gewinnstellungen gewonnen</div><div><b>${up.length}</b>Partien mit Gewinnstellung</div><div><b>${lost.length}</b>davon nicht gewonnen</div><div><b>${saved.length} von ${dn.length}</b>Verluststellungen gerettet</div></div>
     <div class="cols"><section class="card"><h3>Aus Gewinnstellungen</h3>${wdl(s(up, 1), s(up, .5), s(up, 0))}<p class="small mut">${s(up, 1)} Siege, ${s(up, .5)} Remis, ${s(up, 0)} Niederlagen</p></section><section class="card"><h3>Aus Verluststellungen</h3>${wdl(s(dn, 1), s(dn, .5), s(dn, 0))}<p class="small mut">${s(dn, 1)} Siege, ${s(dn, .5)} Remis, ${s(dn, 0)} Niederlagen</p></section></div>
     <section class="card"><h3>Ausbeute im Verlauf</h3>${chart('c-co', lineChart([{ v: cum, c: 'var(--acc)', fill: 1 }], { lo: 0, hi: 100, fmt: v => Math.round(v) + '%', lab: i => up[i] ? day(up[i].g.end) : '' }))}</section>` : empty('Noch keine Gewinnstellung in den analysierten Partien.')}
     <div class="cols"><section class="card"><h3>Aus der Hand gegeben</h3>${lost.reverse().slice(0, 10).map(x => rowGame(x.g)).join('') || empty('Keine. Stark.')}</section><section class="card"><h3>Noch gerettet</h3>${saved.reverse().slice(0, 10).map(x => rowGame(x.g)).join('') || empty('Noch keine.')}</section></div>`;
@@ -502,9 +504,9 @@ function goPly(i) { S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.
 
 /* ---------- Eigene Züge ausprobieren ----------
    S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, ein Pfeil zeigt immer den besten Zug (grün: eigener, rot: Gegner) */
-const meC = () => M(S.game).w ? 'w' : 'b', turn = n => n.fen.split(' ')[1], vChance = n => { const w = C.wp(n.e); return Math.round((turn(n) === meC() ? w : 1 - w) * 100); };
+const meC = () => M(S.game).w ? 'w' : 'b', turn = n => n.fen.split(' ')[1], vChance = n => { const w = C.wp(n.e); return Math.round(C.chance(turn(n) === meC() ? w : 1 - w) * 100); };
 function vStart(s) {
-  const i = S.ply, a = S.an.get(S.game.id), root = k => ({ fen: RP.fens[k], e: a ? a.raw.e[k] : null, p: a ? a.raw.p[k] || '' : '' }); let n = root(i), q = s;
+  const i = S.ply, a = S.an.get(S.game.id), root = k => ({ fen: RP.fens[k], ply: k, prev: RP.mv[k - 1], lp: a && k ? a.d.loss[k - 1] : 0, e: a ? a.raw.e[k] : null, s: a ? a.raw.s[k] : null, p: a ? a.raw.p[k] || '' : '' }); let n = root(i), q = s;
   if (S.best && a) { const ln = Why.line(a.d, a.raw, RP, i - 1, meC()), x = ln[C.clamp(S.bk || 0, 0, ln.length - 1)]; if (x) n = { fen: x.fen, e: null, p: '' }; }
   let p = new ChessLib.Chess(n.fen).get(s); if (!p) return;
   /* Figur der Seite, die gerade gezogen hat: diesen Zug zurücknehmen und anders spielen */
@@ -520,16 +522,22 @@ function vTap(s) {
 }
 function vPlay(V, uci) {
   const c = new ChessLib.Chess(V.st[V.k].fen), m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  V.st = V.st.slice(0, V.k + 1).concat({ fen: c.fen(), uci: m.lan, san: m.san, color: m.color, m, e: null, p: '', over: c.isCheckmate() ? 'matt' : c.isDraw() ? 'remis' : '' }); V.k++; V.sel = null; render(); vThink(V);
+  const from = V.st[V.k], same = from.ply != null && RP.mv[from.ply] && RP.mv[from.ply].lan === m.lan, n = { fen: c.fen(), uci: m.lan, san: m.san, color: m.color, m, e: null, p: '', over: c.isCheckmate() ? 'matt' : c.isDraw() ? 'remis' : '' }, a = S.an.get(S.game.id);
+  if (same) { n.ply = from.ply + 1; if (a && a.raw.e[n.ply] != null) { n.e = a.raw.e[n.ply]; n.s = a.raw.s[n.ply]; n.p = a.raw.p[n.ply] || ''; } } /* derselbe Zug wie in der Partie: gleiche Bewertung */
+  V.st = V.st.slice(0, V.k + 1).concat(n); V.k++; V.sel = null; render(); vThink(V);
 }
-const vEval = n => n.e != null ? null : n.over ? (n.e = n.over === 'matt' ? -100000 : 0) : n.job = n.job || getPool().then(p => evalPos(p[0], n.fen, 90000)).then(b => { n.e = b[0][0]; n.p = b[0][1].split(' ').slice(0, 8).join(' '); }).finally(() => { n.job = null; });
+const vEval = n => n.e != null ? null : n.over ? (n.e = n.over === 'matt' ? -100000 : 0) : n.job = n.job || getPool().then(p => evalPos(p[0], n.fen, 150000)).then(b => { n.e = b[0][0]; n.s = b[1] && b[1][0]; n.p = b[0][1].split(' ').slice(0, 8).join(' '); }).finally(() => { n.job = null; });
 async function vThink(V) {
   const n = V.st[V.k]; try { V.err = ''; if (V.k) await vEval(V.st[V.k - 1]); await vEval(n); } catch (e) { V.err = 'Stockfish antwortet gerade nicht. Tippe auf „Zug zurück“ und versuche es noch einmal.'; }
   if (S.v === V && S.view === 'game') render();
 }
 function vBack(V) { V.k = Math.max(0, V.k - 1); V.st.length = V.k + 1; V.sel = null; V.err = ''; }
-/* Güte eines selbst gespielten Zugs nach dem Verlust an Gewinnchance */
-function vGrade(n, b) { if (n.e == null || b.e == null) return null; if (b.p.split(' ')[0] === n.uci) return 'best'; const l = C.wp(b.e) - (1 - C.wp(n.e)); return l <= .02 ? 'excellent' : l <= .05 ? 'good' : l <= .1 ? 'inaccuracy' : l <= .2 ? 'mistake' : 'blunder'; }
+/* Urteil über einen selbst gespielten Zug: dieselben Regeln wie in der Partie */
+function vGrade(n, b) {
+  if (n.e == null || b.e == null) return null; if (n.cl) return n.cl;
+  const r = C.classify({ m: n.m, f0: b.fen, f1: n.fen, e: b.e, s: b.s, p: b.p, e1: n.e, s1: n.s, p1: n.p, legal: new ChessLib.Chess(b.fen).moves().length, prev: b.m || b.prev, lp: b.lp || 0, last: !!n.over });
+  n.lp = r.L; return n.cl = r.c;
+}
 function vView() {
   const V = S.v, me = meC(), n = V.st[V.k], b = V.st[V.k - 1], c = V.k ? vGrade(n, b) : null, de = q => C.deSan(q), side = k => [k, k === me ? 'me' : 'op'], opp = turn(n) !== me && !n.over, bestOf = q => q.p ? de(C.pvSan(q.fen, q.p, 1)[0] || '') : '', nx = n.over ? '' : bestOf(n);
   const o = { flip: S.flip, theme: theme(), hl: {}, arrows: [] }, who = {}; let h, t;
@@ -538,7 +546,7 @@ function vView() {
   else {
     const bs = C.BAD.includes(c) ? bestOf(b) : '', mine = n.color === me, p0 = c && vChance(b), p1_ = c && vChance(n); who[de(n.san)] = side(n.color); if (bs) who[bs] = side(n.color);
     h = `<div class="mvh">${c ? Art.seal(c) : ''}<b class="mono">${esc(de(n.san))}</b><span>${c ? C.CLS[c][0] : ''}</span>${n.e == null ? '' : `<em class="mono">${n.over === 'matt' ? 'Matt' : evStr(turn(n) === 'w' ? n.e : -n.e)}</em>`}</div>`;
-    t = V.err || (!c ? 'Ich prüfe den Zug …' : `${p0 === p1_ ? `Deine Gewinnchance bleibt bei ${p1_} %.` : `Deine Gewinnchance: ${p0} → ${p1_} %.`}${bs ? ` Besser war ${bs}.` : ''}${hint}`);
+    t = V.err || (!c ? 'Ich prüfe den Zug …' : `${p0 === p1_ ? `Deine Gewinnchance bleibt bei ${p1_} %.` : ['best', 'great', 'brilliant', 'book', 'forced'].includes(c) ? `Deine Gewinnchance: ${p1_} %.` : `Deine Gewinnchance: ${p0} → ${p1_} %.`}${bs ? ` Besser war ${bs}.` : ''}${hint}`);
     if (n.over) t += n.over === 'remis' ? ' Remis.' : mine ? ' Schachmatt, du gewinnst!' : ' Schachmatt, dein Gegner gewinnt.';
     o.hl[n.uci.slice(0, 2)] = o.hl[n.uci.slice(2, 4)] = c ? Art.COL[c] : '#fbb91f'; if (c) o.badge = [n.uci.slice(2, 4), c];
   }

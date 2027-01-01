@@ -130,7 +130,7 @@ function line(d, raw, rp, i, me) {
 }
 /* Abschnitte für „Erklären" zum gespielten Zug i */
 function explain(g, d, raw, rp, i, me, note) {
-  const m = rp.mv[i], own = m.color === me, pv = pvOf(raw, i), cls = d.cls[i], bad = C.BAD.includes(cls), isB = pv[0] === m.lan, S = [], rep = pvOf(raw, i + 1), end = i + 1 >= rp.mv.length && !rep.length, ch = x => Math.round(m.color === 'w' ? x : 100 - x);
+  const m = rp.mv[i], own = m.color === me, pv = pvOf(raw, i), cls = d.cls[i], bad = C.BAD.includes(cls), isB = pv[0] === m.lan, S = [], rep = pvOf(raw, i + 1), end = i + 1 >= rp.mv.length && !rep.length, ch = x => Math.round(C.chance((m.color === 'w' ? x : 100 - x) / 100) * 100);
   const mv_ = own ? x => x : you, re_ = own ? you : x => x, did = note || mv_( say(idea(rp.fens[i], m.lan, isB ? pv : null, raw.e[i], rp.mv[i - 1], raw.s[i]), 2));
   const best = pv.length ? idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i]).map(mv_) : [], bs = de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
   S.push([own ? isB || !bad ? 'Die Idee deines Zugs' : 'Was dein Zug wollte' : 'Was dein Gegner macht', did, { fen: rp.fens[i], uci: m.lan, mine: own, text: did }]);
@@ -142,7 +142,7 @@ function explain(g, d, raw, rp, i, me, note) {
   if (cls === 'great') S.push(['Warum das stark ist', 'Alle anderen Züge waren deutlich schwächer.']);
   if (cls === 'sneaky') S.push(['Warum das stark ist', 'Darauf gibt es nur eine gute Antwort, und die ist leicht zu übersehen.']);
   const pl = end ? [] : plan(own ? rp.fens[i] : rp.fens[i + 1]); if (pl.length) S.push([own ? 'Worauf es hier ankam' : 'Worauf es jetzt ankommt', pl, { fen: own ? rp.fens[i] : rp.fens[i + 1], text: pl.join(' ') }]);
-  S.push(['Gewinnchance', `${own ? 'Deine' : 'Die deines Gegners'}: ${ch(d.ww[i])} % vor dem Zug, ${ch(d.ww[i + 1])} % danach.`]);
+  S.push(['Gewinnchance', `${own ? 'Deine' : 'Die deines Gegners'}: ${isB || cls === 'book' ? `${ch(d.ww[i + 1])} %` : `${ch(d.ww[i])} % vor dem Zug, ${ch(d.ww[i + 1])} % danach`}.`]);
   return { secs: S, reply: rep.length ? de(C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '') : '', bestU: pv[0], replyU: rep[0], best: bs, hint: best[0] || '', did, isB };
 }
 /* Fazit: die drei wichtigsten Punkte einer Partie, jedes Thema nur einmal, das Teuerste zuerst.
@@ -151,7 +151,7 @@ function three(g, d, raw, rp, M) {
   const k = M.w ? 0 : 1, me = M.w ? 'w' : 'b', by = new Map(), wv = i => Math.round(M.w ? d.ww[i] : 100 - d.ww[i]), ci = C.clockInfo(g, M.w), no = i => C.no(i) + de(g.san[i]), best = i => de(C.pvSan(rp.fens[i], raw.p[i], 1)[0] || '');
   const add = (key, w, t, x, i) => { const e = by.get(key); if (!e) by.set(key, { key, w, top: w, n: 1, t, x, i }); else { e.w += w; e.n++; if (w > e.top) Object.assign(e, { top: w, t, x, i }); } };
   d.loss.forEach((l, i) => {
-    if (i % 2 !== k || l <= .05 || d.cls[i] === 'book' || !raw.p[i] || raw.p[i].split(' ')[0] === rp.mv[i].lan) return;
+    if (i % 2 !== k || !C.BAD.includes(d.cls[i]) || !raw.p[i] || raw.p[i].split(' ')[0] === rp.mv[i].lan) return;
     const his = d.tac.find(t => t.i === i + 1 && t.c !== me), my = d.tac.find(t => t.i === i && t.c === me && !t.found), b = best(i), pv = raw.p[i].split(' '), id = idea(rp.fens[i], pv[0], pv, raw.e[i], rp.mv[i - 1], raw.s[i])[0] || '', end = ` Besser war ${b}${/^Ein ruhiger|zurück\.$/.test(id) || !id ? '.' : ': ' + id}`, hit = !!board(rp.fens[i])[sq(pv[0].slice(2, 4))], re = raw.p[i + 1] ? C.pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0] || '' : '', cost = `Deine Gewinnchance fiel von ${wv(i)} auf ${wv(i + 1)} %.`;
     if (his) { const nm_ = C.info(his)[0]; add(his.mate ? 'matt' : 'zu' + his.m, l, his.mate ? 'Achte auf Mattdrohungen gegen deinen König.' : his.m === 'hanging' ? 'Lass keine Figur ungedeckt stehen.' : his.m === 'combo' ? 'Prüfe vor deinem Zug die Schachs und Schlagzüge deines Gegners.' : `Achte auf dieses Motiv deines Gegners: ${nm_}.`, `Nach ${no(i)} ${his.mate ? `gab es ein Matt in ${his.mate}` : 'hast du Material verloren'}, es beginnt mit ${de(his.san)}.${end}`, i); }
     else if (my) add(my.mate ? 'mattwin' : 'takt', l, my.mate ? 'Rechne jedes Schach zu Ende, wenn der gegnerische König offen steht.' : 'Suche bei jedem Zug zuerst nach Schachs, Schlagzügen und Drohungen.', my.mate ? `Statt ${no(i)} hattest du mit ${de(my.san)} ein Matt in ${my.mate}.` : `Statt ${no(i)} gewann ${de(my.san)} ${mat(my.gain)}${my.m === 'combo' ? '' : ` (${C.info(my)[0]})`}.`, i);

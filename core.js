@@ -67,8 +67,12 @@ function mine(g, me) {
 
 /* ---------- Eröffnungen ---------- */
 const FAM = { 'Sicilian Defense': 'Sizilianisch', 'French Defense': 'Französisch', 'Caro-Kann Defense': 'Caro-Kann', 'Italian Game': 'Italienisch', 'Ruy Lopez': 'Spanisch', 'Scotch Game': 'Schottisch', 'Queen\'s Gambit Declined': 'Abgelehntes Damengambit', 'Queen\'s Gambit Accepted': 'Angenommenes Damengambit', 'Queen\'s Gambit': 'Damengambit', 'Slav Defense': 'Slawisch', 'Semi-Slav Defense': 'Halbslawisch', 'English Opening': 'Englisch', 'King\'s Indian Defense': 'Königsindisch', 'King\'s Indian Attack': 'Königsindischer Angriff', 'Queen\'s Indian Defense': 'Damenindisch', 'Nimzo-Indian Defense': 'Nimzoindisch', 'Grünfeld Defense': 'Grünfeld-Indisch', 'Scandinavian Defense': 'Skandinavisch', 'Pirc Defense': 'Pirc', 'Modern Defense': 'Moderne Verteidigung', 'Alekhine Defense': 'Aljechin', 'Russian Game': 'Russisch', 'Petrov\'s Defense': 'Russisch', 'Philidor Defense': 'Philidor', 'Vienna Game': 'Wiener Partie', 'Four Knights Game': 'Vierspringerspiel', 'Three Knights Opening': 'Dreispringerspiel', 'King\'s Gambit': 'Königsgambit', 'King\'s Gambit Accepted': 'Angenommenes Königsgambit', 'King\'s Gambit Declined': 'Abgelehntes Königsgambit', 'Bishop\'s Opening': 'Läuferspiel', 'Center Game': 'Mittelgambit', 'Danish Gambit': 'Dänisches Gambit', 'Dutch Defense': 'Holländisch', 'Benoni Defense': 'Benoni', 'Benko Gambit': 'Wolga-Gambit', 'Budapest Defense': 'Budapester Gambit', 'Catalan Opening': 'Katalanisch', 'Bird Opening': 'Bird-Eröffnung', 'Zukertort Opening': 'Zukertort-Eröffnung', 'London System': 'Londoner System', 'Queen\'s Pawn Game': 'Damenbauernspiel', 'King\'s Pawn Game': 'Königsbauernspiel', 'King\'s Knight Opening': 'Königsspringerspiel', 'Indian Defense': 'Indisch', 'Nimzowitsch Defense': 'Nimzowitsch-Verteidigung', 'Nimzo-Larsen Attack': 'Larsen-Eröffnung', 'Ponziani Opening': 'Ponziani', 'Owen Defense': 'Owen-Verteidigung', 'Horwitz Defense': 'Horwitz-Verteidigung', 'Englund Gambit': 'Englund-Gambit', 'Old Indian Defense': 'Altindisch', 'Bogo-Indian Defense': 'Bogoindisch', 'Trompowsky Attack': 'Trompowsky', 'Blackmar-Diemer Gambit': 'Blackmar-Diemer-Gambit', 'Rapport-Jobava System': 'Jobava-System' };
-let BOOK = null, LINES = null;
-function loadBook(tsv) {
+let BOOK = null, LINES = null, POS = new Set(), CLUB = new Set();
+/* Eröffnungsbuch nach Stellungen (book.js): je Stellung 40 Bit Prüfsumme aus Figuren, Zugrecht und Rochaderechten. So zählt auch eine andere Zugreihenfolge als Theorie. */
+function pkey(fen) { const t = fen.split(' ', 3).join(' '); let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c; } a ^= a >>> 15; b ^= b >>> 13; return (a >>> 0) * 256 + (b & 255); }
+const inPos = fen => { const k = pkey(fen); return POS.has(k) ? 2 : CLUB.has(k) ? 1 : 0; }; /* 2 = benannt oder von Titelträgern gespielt, 1 = unter Vereinsspielern üblich */
+function loadBook(tsv, pos) {
+  (pos || []).forEach((p, t) => { const d = typeof atob === 'function' ? atob(p) : Buffer.from(p, 'base64').toString('latin1'); for (let i = 0; i < d.length; i += 5) { let n = 0; for (let j = 0; j < 5; j++) n = n * 256 + d.charCodeAt(i + j); (t ? CLUB : POS).add(n); } });
   BOOK = new Set(); LINES = new Map();
   for (const l of tsv.split('\n')) {
     const [name, mv] = l.split('\t'); if (!mv) continue;
@@ -242,12 +246,14 @@ function tacticAt(fen, pv, score, second, prev) {
 
 /* ---------- Partie auswerten ---------- */
 const wp = s => s > MATESC ? 1 : s < -MATESC ? 0 : 1 / (1 + Math.exp(-0.00368208 * clamp(s, -1500, 1500)));
+/* Angezeigte Gewinnchance: flacher, weil Amateure aus Vorteilen weniger machen als eine Engine (an echten Partien mit 500 bis 1700 Elo abgeglichen) */
+const chance = p => p <= 0 ? 0 : p >= 1 ? 1 : 1 / (1 + Math.pow(1 / p - 1, .68));
 const CLS = {
   brilliant: ['Brillant', '!!'], great: ['Großartig', '!'], sneaky: ['Listig', '!?'], best: ['Bester Zug', '★'], excellent: ['Exzellent', '✓'], good: ['Gut', '•'], book: ['Theorie', '≡'], forced: ['Erzwungen', '→'],
   inaccuracy: ['Ungenau', '?!'], mistake: ['Fehler', '?'], miss: ['Verpasst', '×'], blunder: ['Blunder', '??']
 };
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
-const VERSION = 6;
+const VERSION = 7;
 function replay(g) {
   const c = new (ChessCls())(), fens = [c.fen()], mv = [], legal = [];
   for (const s of g.san) { legal.push(c.moves().length); let m; try { m = c.move(s); } catch (e) { break; } mv.push(m); fens.push(c.fen()); }
@@ -257,39 +263,44 @@ function replay(g) {
 /* raw: {e:[Bewertung aus Sicht der Seite am Zug], p:[Variante], s:[zweitbeste Bewertung]} */
 /* Ältere Analysen enthielten einen Bonus für die Seite am Zug (Stockfish „Contempt“). Hier wird er herausgerechnet. */
 function unbias(raw) { if (raw.v) return; const f = x => x == null || x === 0 || Math.abs(x) > MATESC ? x : x - 25; raw.e = raw.e.map(f); raw.s = raw.s.map(f); raw.v = 2; }
+/* Urteil über einen Zug, gemeinsam für Partie und eigene Züge.
+   x: m Zug, f0/f1 Stellung davor/danach, e/s/p Bewertung, zweitbeste Bewertung und Variante davor, e1/s1/p1 danach, legal Zahl der Züge, prev Zug davor, lp dessen Verlust, last Partieende */
+function classify(x) {
+  const { m, e, s, e1 } = x, W = wp(e), w1 = 1 - wp(e1), a = -e1, mate = m.san.includes('#'), isBest = mate || !!x.p && x.p.split(' ')[0] === m.lan, w2 = s == null ? null : wp(s), b0 = board(x.f0), b1 = board(x.f1), to = sq(m.to), recap = x.prev && x.prev.captured && m.captured && x.prev.to === m.to;
+  let L = isBest ? 0 : Math.max(0, W - w1), c;
+  /* Ein nahes Matt zulassen oder auslassen ist nie gut, auch wenn die Partie schon entschieden ist */
+  const near = v => v > 999 ? .06 : v > 700 ? .12 : .21;
+  const into = !isBest && a < -MATESC && e > -MATESC && a <= -99990, out = !isBest && e >= 99995 && a < MATESC;
+  if (into) L = Math.max(L, near(-e)); if (out) L = Math.max(L, near(a));
+  if (x.legal === 1) return { c: 'forced', L };
+  const bk = into || out ? 0 : inPos(x.f1); if (bk === 2 || bk && L <= .1) return { c: 'book', L: 0 };
+  /* In den ersten acht Zügen ist die Bewertung noch wenig aussagekräftig, deshalb dort etwas milder */
+  c = L > .2 ? 'blunder' : L > .1 ? 'mistake' : L > (+x.f0.split(' ')[5] <= 8 ? .08 : .05) ? 'inaccuracy' : L > .02 ? 'good' : isBest ? 'best' : 'excellent';
+  /* Verpasst: nur das Geschenk des Gegners zurückgegeben. Wer mehr verliert, hat selbst einen Fehler gemacht. */
+  if ((c === 'mistake' || c === 'blunder') && x.lp > .1 && w1 > .4 && L <= x.lp + .05) c = 'miss';
+  if ((c === 'best' || c === 'excellent') && w1 >= .5 && (w2 == null || w2 < .95) && !x.last) {
+    const op = other(m.color), got = m.captured ? VAL[m.captured] : 0; let sac = false;
+    for (let k = 0; k < 64 && !sac; k++) if (b1[k] && b1[k].c === m.color && 'nbrq'.includes(b1[k].t) && see(b1, k, op) - got >= 2) {
+      const c2 = new (ChessCls())(x.f1); sac = c2.moves({ verbose: true }).some(y => y.to === nm(k));
+      if (sac && k !== to && see(b0, k, op) > 0) sac = false;
+    }
+    if (sac) c = 'brilliant';
+  }
+  if (c === 'best' && !mate && !recap && e < 700 && x.legal > 3 && w2 != null && W - w2 > .15 && w1 > .35 && w2 < .85 && !(m.captured && see(b0, to, m.color) >= 2)) c = 'great';
+  /* Listig: guter ruhiger Zug, auf den es nur eine brauchbare, nicht offensichtliche Antwort gibt */
+  if ((c === 'best' || c === 'excellent' || c === 'good') && !m.captured && !/[+#]/.test(m.san) && x.s1 != null && x.p1) {
+    const v = 1 - w1, t = x.p1.slice(2, 4); if (v > .3 && v < .7 && v - wp(x.s1) > .22 && !b1[sq(t)] && t !== m.to) c = 'sneaky';
+  }
+  return { c, L };
+}
 function derive(g, raw, rp) {
   unbias(raw);
-  rp = rp || replay(g); const { fens, mv, legal } = rp, N = mv.length, book = opening(g).book;
+  rp = rp || replay(g); const { fens, mv, legal } = rp, N = mv.length;
   const W = raw.e.map(wp), cls = [], loss = [], tac = [], ph = [], last = { w: null, b: null };
   for (let i = 0; i < N; i++) {
-    const m = mv[i], b1 = board(fens[i + 1]), pv = raw.p[i] ? raw.p[i].split(' ') : [], isBest = pv[0] === m.lan;
-    const w1 = 1 - W[i + 1], L = isBest ? 0 : Math.max(0, W[i] - w1), w2 = raw.s[i] == null ? null : wp(raw.s[i]);
-    const b0 = board(fens[i]), heavy = b0.filter(p => p && p.t !== 'k' && p.t !== 'p').length;
-    ph.push(heavy <= 6 ? 'e' : i < 20 ? 'o' : 'm'); loss.push(L);
-    const prev = mv[i - 1], recap = prev && prev.captured && m.captured && prev.to === m.to;
-    let c;
-    if (i < book) c = 'book';
-    else if (legal[i] === 1) c = 'forced';
-    else if (L > .2) c = 'blunder';
-    else if (L > .1) c = 'mistake';
-    else if (L > .05) c = 'inaccuracy';
-    else if (L > .02) c = 'good';
-    else c = isBest ? 'best' : 'excellent';
-    if ((c === 'mistake' || c === 'blunder') && i && loss[i - 1] > .1 && w1 > .4) c = 'miss';
-    if ((c === 'best' || c === 'excellent') && w1 >= .5 && (w2 == null || w2 < .95) && i + 1 < N + (rp.end ? 0 : 1)) {
-      const op = other(m.color), got = m.captured ? VAL[m.captured] : 0; let sac = false;
-      for (let s = 0; s < 64 && !sac; s++) if (b1[s] && b1[s].c === m.color && 'nbrq'.includes(b1[s].t) && see(b1, s, op) - got >= 2) {
-        const c2 = new (ChessCls())(fens[i + 1]); sac = c2.moves({ verbose: true }).some(x => x.to === nm(s));
-        if (sac && s !== sq(m.to) && see(b0, s, op) > 0 && !isBest) sac = false;
-      }
-      if (sac) c = 'brilliant';
-    }
-    if (c === 'best' && !recap && w2 != null && W[i] - w2 > .15 && w1 > .35 && w2 < .85 && !(m.captured && !attackers(b1, sq(m.to), other(m.color)).length)) c = 'great';
-    /* Listig: guter ruhiger Zug, auf den es nur eine brauchbare, nicht offensichtliche Antwort gibt */
-    if ((c === 'best' || c === 'excellent' || c === 'good') && !m.captured && !/[+#]/.test(m.san) && raw.s[i + 1] != null && raw.p[i + 1]) {
-      const a = W[i + 1], t = raw.p[i + 1].slice(2, 4);
-      if (a > .3 && a < .7 && a - wp(raw.s[i + 1]) > .22 && !b1[sq(t)] && t !== m.to) c = 'sneaky';
-    }
+    const m = mv[i], pv = raw.p[i] ? raw.p[i].split(' ') : [], isBest = pv[0] === m.lan, prev = mv[i - 1];
+    const heavy = board(fens[i]).filter(p => p && p.t !== 'k' && p.t !== 'p').length; ph.push(heavy <= 6 ? 'e' : i < 20 ? 'o' : 'm');
+    const { c, L } = classify({ m, f0: fens[i], f1: fens[i + 1], e: raw.e[i], s: raw.s[i], p: raw.p[i], e1: raw.e[i + 1], s1: raw.s[i + 1], p1: raw.p[i + 1], legal: legal[i], prev, lp: i ? loss[i - 1] : 0, last: rp.end && i + 1 === N }); loss.push(L);
     cls.push(c);
     /* Taktik für die Seite am Zug */
     const t = i >= 2 ? tacticAt(fens[i], pv, raw.e[i], raw.s[i], prev) : null;
@@ -304,28 +315,27 @@ function derive(g, raw, rp) {
       }
     }
   }
-  /* Accuracy wie bei Lichess: gewichtetes und harmonisches Mittel */
-  const ww = W.map((x, i) => (i % 2 ? 1 - x : x) * 100), win = clamp(Math.round(N / 10), 2, 8), acc = [[], []];
-  const sd = a => { const m = avg(a); return Math.sqrt(avg(a.map(x => (x - m) ** 2))); };
-  for (let i = 0; i < N; i++) {
-    const a = clamp(103.1668 * Math.exp(-0.04354 * loss[i] * 100) - 3.1669 + 1, 0, 100), s = Math.max(0, Math.min(i - (win >> 1), N - win));
-    acc[i % 2].push([a, clamp(sd(ww.slice(s, s + win + 1)), .5, 12)]);
-  }
-  const A = acc.map(l => l.length ? (l.reduce((s, x) => s + x[0] * x[1], 0) / l.reduce((s, x) => s + x[1], 0) + l.length / l.reduce((s, x) => s + 1 / Math.max(x[0], 1), 0)) / 2 : null);
+  /* Accuracy: Mittel der Zugwerte, gestreckt auf die Skala von Chess.com (abgeglichen mit 68 echten Partien) */
+  const ww = W.map((x, i) => (i % 2 ? 1 - x : x) * 100), acc = [[], []], scale = l => Math.max(0, 100 - 2 * (100 - avg(l)));
+  for (let i = 0; i < N; i++) acc[i % 2].push(clamp(103.1668 * Math.exp(-0.04354 * loss[i] * 100) - 3.1669 + 1, 0, 100));
+  const A = acc.map(l => l.length ? scale(l) : null);
   /* Accuracy je Phase und geschätzte Partie-Elo */
   const pa = [{}, {}], cp = [[], []];
   for (let i = 0; i < N; i++) {
-    const k = i % 2, a = acc[k][i >> 1][0], best = raw.p[i] && raw.p[i].split(' ')[0] === mv[i].lan;
+    const k = i % 2, a = acc[k][i >> 1], best = raw.p[i] && raw.p[i].split(' ')[0] === mv[i].lan;
     (pa[k][ph[i]] = pa[k][ph[i]] || []).push(a);
     cp[k].push(best ? 0 : Math.max(0, clamp(raw.e[i], -1000, 1000) + clamp(raw.e[i + 1], -1000, 1000)));
   }
-  const phase = pa.map(o => ['o', 'm', 'e'].map(k => o[k] && o[k].length >= 3 ? +avg(o[k]).toFixed(1) : null));
-  const field = avg([g.we, g.be].filter(Boolean)), gr = cp.map(l => { if (!l.length) return null; const x = 3100 * Math.exp(-.01 * avg(l)), w = N < 24 ? .25 : .5; return Math.round(clamp(field ? x * w + field * (1 - w) : x, 100, 3200) / 50) * 50; });
+  const phase = pa.map(o => ['o', 'm', 'e'].map(k => o[k] && o[k].length >= 3 ? +scale(o[k]).toFixed(1) : null));
+  const field = avg([g.we, g.be].filter(Boolean)), gr = cp.map(l => { if (!l.length) return null; const x = 2200 * Math.exp(-.0125 * avg(l)), w = N < 24 ? .25 : .5; return Math.round(clamp(field ? x * w + field * (1 - w) : x, 100, 3200) / 50) * 50; });
   /* Gewinnstellungen: mindestens 80 % über zwei Stellungen */
   const adv = [null, null];
   for (let i = 1; i < W.length; i++) { const w = [Math.min(ww[i], ww[i - 1]), 100 - Math.max(ww[i], ww[i - 1])]; for (const k of [0, 1]) if (adv[k] == null && w[k] >= 80 && i < W.length - 1) adv[k] = i; }
   return { v: VERSION, cls, phase, gr, loss: loss.map(x => +x.toFixed(3)), tac, ph: ph.join(''), acc: A.map(x => x == null ? null : +x.toFixed(1)), ww: ww.map(x => +x.toFixed(1)), adv, op: +ww[Math.min(20, W.length - 1)].toFixed(1) };
 }
+
+/* Stellungen um knappe Urteile herum: Sie werden ein zweites Mal gründlicher berechnet */
+const shaky = d => [...new Set(d.loss.flatMap((l, i) => l > .05 && l < .25 && d.cls[i] !== 'book' && d.cls[i] !== 'forced' ? [i, i + 1] : []))];
 
 /* ---------- Texte ---------- */
 const deSan = s => s.replace(/[NBRQ]/g, c => ({ N: 'S', B: 'L', R: 'T', Q: 'D' }[c]));
@@ -349,6 +359,8 @@ function comment(g, d, raw, rp, i, me) {
   const bad = BAD.includes(d.cls[i]), next = d.tac.find(t => t.i === i + 1 && t.c === op), here = d.tac.find(t => t.i === i && t.c === m.color), S = [];
   const targets = reach(b1, to).filter(s => b1[s] && b1[s].c === op && b1[s].t !== 'k' && (VAL[b1[s].t] > VAL[b1[to].t] || !attackers(b1, s, op).length && b1[s].t !== 'p'));
   if (m.san.includes('#')) S.push(v('setzt matt.', 'setzt matt.'));
+  else if (bad && raw.e[i + 1] > MATESC && raw.p[i + 1]) S.push(v('erlaubst', 'erlaubt') + ` ein Matt in ${100000 - raw.e[i + 1]} nach ${deSan(pvSan(rp.fens[i + 1], raw.p[i + 1], 1)[0])}.`);
+  else if (bad && raw.e[i] > MATESC && raw.e[i + 1] > -MATESC && raw.p[i]) S.push(v('übersiehst', 'übersieht') + ` ein Matt in ${100000 - raw.e[i]} mit ${deSan(pvSan(rp.fens[i], raw.p[i], 1)[0])}.`);
   else if (bad && next) S.push(v('erlaubst', 'erlaubt') + ` ${next.mate ? 'ein Matt in ' + next.mate : next.m === 'hanging' ? 'Materialverlust' : AKK[next.m]} nach ${deSan(next.san)}.`);
   else if (bad && here && !here.found) S.push(v('übersiehst', 'übersieht') + ` ${here.mate ? 'ein Matt in ' + here.mate : AKK[here.m]} mit ${deSan(here.san)}.`);
   else if (here && here.found) S.push(v('findest', 'findet') + ` ${here.mate ? 'den Weg zum Matt in ' + here.mate : AKK[here.m]}.`);
@@ -402,6 +414,6 @@ function openings(list, me, A) {
   }
   return [...m.values()].map(o => ({ ...o, score: (o.win + o.draw / 2) / o.n, ev: avg(o.ev), acc: avg(o.acc) }));
 }
-const api = { inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt, _b: { board, reach, attackers, see, material, kingOf, tacticAt, motifOf, VAL } };
+const api = { classify, shaky, chance, pkey, inPos, inBook: s => BOOK.has(s), famDe: f => FAM[f] || f, CLASSES, CLS, MOTIF, MATE, BAD, VERSION, info, comment, picture, rank, parseMany, parseGame, mine, loadBook, opening, replay, derive, skills, openings, clockInfo, deSan, no, pvSan, avg, wp, clamp, _t: tacticAt, _b: { board, reach, attackers, see, material, kingOf, tacticAt, motifOf, VAL } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
