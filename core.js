@@ -253,7 +253,7 @@ const CLS = {
   inaccuracy: ['Ungenau', '?!'], mistake: ['Fehler', '?'], miss: ['Verpasst', '×'], blunder: ['Blunder', '??']
 };
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
-const VERSION = 7;
+const VERSION = 8;
 function replay(g) {
   const c = new (ChessCls())(), fens = [c.fen()], mv = [], legal = [];
   for (const s of g.san) { legal.push(c.moves().length); let m; try { m = c.move(s); } catch (e) { break; } mv.push(m); fens.push(c.fen()); }
@@ -278,7 +278,7 @@ function classify(x) {
   c = L > .2 ? 'blunder' : L > .1 ? 'mistake' : L > (+x.f0.split(' ')[5] <= 8 ? .08 : .05) ? 'inaccuracy' : L > .02 ? 'good' : isBest ? 'best' : 'excellent';
   /* Verpasst: nur das Geschenk des Gegners zurückgegeben. Wer mehr verliert, hat selbst einen Fehler gemacht. */
   if ((c === 'mistake' || c === 'blunder') && x.lp > .1 && w1 > .4 && L <= x.lp + .05) c = 'miss';
-  if ((c === 'best' || c === 'excellent') && w1 >= .5 && (w2 == null || w2 < .95) && !x.last) {
+  if ((c === 'best' || c === 'excellent') && w1 >= .5 && (w2 == null || w2 < .95) && (e < 800 || e > MATESC) && !x.last) {
     const op = other(m.color), got = m.captured ? VAL[m.captured] : 0; let sac = false;
     for (let k = 0; k < 64 && !sac; k++) if (b1[k] && b1[k].c === m.color && 'nbrq'.includes(b1[k].t) && see(b1, k, op) - got >= 2) {
       const c2 = new (ChessCls())(x.f1); sac = c2.moves({ verbose: true }).some(y => y.to === nm(k));
@@ -286,10 +286,12 @@ function classify(x) {
     }
     if (sac) c = 'brilliant';
   }
-  if (c === 'best' && !mate && !recap && e < 700 && x.legal > 3 && w2 != null && W - w2 > .15 && w1 > .35 && w2 < .85 && !(m.captured && see(b0, to, m.color) >= 2)) c = 'great';
+  /* Großartig: der einzige gute Zug, und er ist nicht naheliegend. Angegriffene Figuren retten, Schach abwehren, Material einsammeln und umwandeln zählt nicht. */
+  const foe = other(m.color), obvious = () => m.promotion || m.captured && (see(b0, to, m.color) >= 1 || m.captured !== 'p' && VAL[m.captured] >= VAL[m.piece]) || attackers(b0, kingOf(b0, m.color), foe).length || b0.some((q, k) => q && q.c === m.color && 'nbrq'.includes(q.t) && see(b0, k, foe) >= 1);
+  if (c === 'best' && !mate && !recap && e < 700 && x.legal > 3 && w2 != null && W - w2 > .15 && w1 > .35 && w2 < .85 && !obvious()) c = 'great';
   /* Listig: guter ruhiger Zug, auf den es nur eine brauchbare, nicht offensichtliche Antwort gibt */
   if ((c === 'best' || c === 'excellent' || c === 'good') && !m.captured && !/[+#]/.test(m.san) && x.s1 != null && x.p1) {
-    const v = 1 - w1, t = x.p1.slice(2, 4); if (v > .3 && v < .7 && v - wp(x.s1) > .22 && !b1[sq(t)] && t !== m.to) c = 'sneaky';
+    const v = 1 - w1, t = x.p1.slice(2, 4); if (!see(b1, sq(x.p1.slice(0, 2)), m.color) && v > .3 && v < .7 && v - wp(x.s1) > .22 && !b1[sq(t)] && t !== m.to) c = 'sneaky';
   }
   return { c, L };
 }
