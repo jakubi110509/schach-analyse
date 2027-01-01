@@ -48,20 +48,24 @@ const mkey = (t = new Date()) => t.getUTCFullYear() + '/' + String(t.getUTCMonth
 /* Ein Monat gilt erst zwei Tage nach seinem Ende als fertig: Chess.com trägt die letzten Partien verzögert nach */
 const isClosed = k => { const [y, m] = k.split('/').map(Number); return Date.now() > Date.UTC(y, m, 3); };
 const byGame = (...ls_) => { const m = new Map(); for (const g of ls_.flat()) m.set(g.id, g); return [...m.values()]; };
+/* Anfrage mit Zeitlimit: Das iPhone hält Anfragen an, wenn man die App verlässt, sie würden sonst ewig hängen */
+async function ask(u) { const c = new AbortController(), t = setTimeout(() => c.abort(), 30000); try { const r = await fetch(u, { cache: 'no-store', signal: c.signal }), x = await r.text(); return { ok: r.ok, status: r.status, text: async () => x }; } finally { clearTimeout(t); } }
 async function fetchMonth(name, k, have) {
-  const url = API + name.toLowerCase() + '/games/' + k, get_ = u => fetch(u, { cache: 'no-store' }).catch(() => null), parse = async x => x && x.ok ? C.parseMany(await x.text()) : null;
+  const url = API + name.toLowerCase() + '/games/' + k, get_ = u => ask(u).catch(() => null), parse = async x => x && x.ok ? C.parseMany(await x.text()) : null;
   if (isClosed(k)) { let x = await get_(url); if (!x || (!x.ok && x.status !== 429)) x = await get_(url + '/pgn'); if (!x) throw new Error(); if (!x.ok) throw Object.assign(new Error(), { http: x.status }); return parse(x); }
-  /* Laufender Monat: Der PGN-Download ist sofort aktuell, die JSON-Antwort (mit Accuracy) hinkt nach */
+  /* Laufender Monat: Beide Antworten sind bei Chess.com getrennt zwischengespeichert, mal ist die eine neuer, mal die andere */
   const p = await get_(url + '/pgn'), a = await parse(p), j = await get_(url), b = await parse(j);
   if (!a && !b) { const x = p || j; if (!x) throw new Error(); if (x.status === 404) return have || []; throw Object.assign(new Error(), { http: x.status }); }
   return byGame(have || [], a || [], b || []);
 }
-/* Leise nachladen: beim Öffnen und bei der Rückkehr in die App, ohne die offene Ansicht zu stören */
-let lastPull = 0;
-async function pull() {
-  if (S.demo || !S.me || S.loading || Date.now() - lastPull < 60000) return; S.loading = true; lastPull = Date.now(); const me = S.me;
+/* Nachladen: beim Öffnen, bei der Rückkehr und solange die App offen ist (quiet), ohne die offene Ansicht zu stören.
+   Chess.com liefert nach einer Partie noch mehrere Minuten die alte Antwort, einmal fragen reicht deshalb nicht. */
+let lastPull = 0, hold = 0, since = Date.now();
+const hm = () => new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+async function pull(quiet) {
+  if (S.demo || !S.me || S.loading || Date.now() - lastPull < 15000) return; S.loading = true; lastPull = Date.now(); const me = S.me;
   try {
-    status('Suche neue Partien …'); const key = 'user:' + me.toLowerCase(), old = (await get(key)) || { months: {} }, t = new Date(), prev = mkey(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 1))); old.closed = old.closed || {};
+    if (!quiet) status('Suche neue Partien …'); const key = 'user:' + me.toLowerCase(), old = (await get(key)) || { months: {} }, t = new Date(), prev = mkey(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 1))); old.closed = old.closed || {};
     for (const k of [prev, mkey()]) if (!isClosed(k) || old.closed[k] !== 2) { old.months[k] = await fetchMonth(me, k, old.months[k]); old.closed[k] = isClosed(k) ? 2 : 0; }
     await put(key, old); if (S.me !== me || S.demo) return;
     const ids = new Set(S.games.map(g => g.id)), neu = byGame(Object.values(old.months).flat()).filter(g => !ids.has(g.id) && C.mine(g, me)).sort((a, b) => b.end - a.end);
@@ -69,20 +73,23 @@ async function pull() {
       S.games = S.games.concat(neu).sort((a, b) => b.end - a.end); const cnt = {}; S.games.forEach(g => cnt[g.cls] = (cnt[g.cls] || 0) + 1); S.kinds = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).map(k => [k, cnt[k]]);
       enqueue(neu.slice(0, auto())); render();
     }
-    status(neu.length ? `${neu.length} neue ${neu.length === 1 ? 'Partie' : 'Partien'} geladen.` : 'Keine neuen Partien seit dem letzten Mal.');
-  } catch (e) { lastPull = 0; status(e.http ? `Chess.com antwortet gerade nicht (Fehler ${e.http}). Du siehst die gespeicherten Partien.` : 'Chess.com ist gerade nicht erreichbar. Du siehst die gespeicherten Partien.'); } finally { S.loading = false; }
+    if (neu.length) { S.neu = `${neu.length} neue ${neu.length === 1 ? 'Partie' : 'Partien'} geladen.`; since = Date.now(); }
+    status(`${S.neu || 'Noch keine neue Partie bei Chess.com.'} Stand ${hm()} Uhr.`);
+  } catch (e) { hold = Date.now() + 120000; lastPull = e.http ? hold : 0; if (!quiet) status(e.http ? `Chess.com antwortet gerade nicht (Fehler ${e.http}). Du siehst die gespeicherten Partien.` : 'Chess.com ist gerade nicht erreichbar. Du siehst die gespeicherten Partien.'); } finally { S.loading = false; }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
-addEventListener('pageshow', e => { if (e.persisted) pull(); });
+const back = () => { since = Date.now(); S.neu = ''; pull(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
+addEventListener('pageshow', e => { if (e.persisted) back(); });
+setInterval(() => { if (!document.hidden && Date.now() > hold && Date.now() - lastPull >= (Date.now() - since < 600000 ? 45000 : 180000)) pull(true); }, 5000);
 async function loadUser(name, months) {
   name = name.trim().replace(/^@/, ''); if (!/^[\w-]{2,40}$/.test(name)) return status('Bitte gib einen gültigen Benutzernamen ein.');
-  if (S.loading) return; S.loading = true;
+  if (S.man) return; S.man = true; while (S.loading) await new Promise(r => setTimeout(r, 100)); S.loading = true;
   try {
     status('Suche ' + name + ' auf Chess.com …');
-    const r = await fetch(API + name.toLowerCase() + '/games/archives', { cache: 'no-store' });
+    const r = await ask(API + name.toLowerCase() + '/games/archives');
     if (r.status === 404) return status('Diesen Benutzernamen gibt es auf Chess.com nicht.');
     if (!r.ok) throw Object.assign(new Error(), { http: r.status });
-    const ks = (await r.json()).archives.map(u => u.slice(-7)), old = (await get('user:' + name.toLowerCase())) || { months: {} }; if (!ks.includes(mkey())) ks.push(mkey());
+    const ks = JSON.parse(await r.text()).archives.map(u => u.slice(-7)), old = (await get('user:' + name.toLowerCase())) || { months: {} }; if (!ks.includes(mkey())) ks.push(mkey());
     const arch = ks.slice(-months); old.closed = old.closed || {};
     for (let i = 0; i < arch.length; i++) {
       status(`Lade Monat ${i + 1} von ${arch.length} …`); const k = arch[i];
@@ -90,13 +97,13 @@ async function loadUser(name, months) {
       old.months[k] = await fetchMonth(name, k, old.months[k]); old.closed[k] = isClosed(k) ? 2 : 0;
     }
     const all = Object.values(old.months).flat(); if (!all.length) return status('Für ' + name + ' wurden keine Partien gefunden.');
-    old.name = name; await put('user:' + name.toLowerCase(), old); ls.set('user', name);
+    old.name = name; await put('user:' + name.toLowerCase(), old); ls.set('user', name); put('me', name);
     const keep = S.me.toLowerCase() === name.toLowerCase() && { cls: S.cls, days: S.days }; await setGames(name, all); if (keep) Object.assign(S, keep);
     S.months = months; lastPull = Date.now(); ready(); enqueue(list().slice(0, auto())); render();
   } catch (e) {
     if (e.http) status(`Chess.com antwortet gerade nicht (Fehler ${e.http}). Versuch es in einer Minute noch einmal.`);
-    else { ls.set('user', name); show('settings'); status('Chess.com ist von hier aus nicht direkt erreichbar. Lade die Partien per Import.'); }
-  } finally { S.loading = false; }
+    else { ls.set('user', name); put('me', name); show('settings'); status('Chess.com ist von hier aus nicht direkt erreichbar. Lade die Partien per Import.'); }
+  } finally { S.loading = S.man = false; }
 }
 function ready() { status(S.demo ? 'Beispieldaten: Computerpartien, keine echten Spieler.' : `${S.games.length} Partien geladen, ${S.games.filter(D).length} analysiert.`); }
 async function importText(t, name) {
@@ -106,7 +113,7 @@ async function importText(t, name) {
   if (!me && name) return `In diesen Partien kommt „${name}“ nicht vor.`;
   if (!me) me = Object.values(c).sort((a, b) => b.n - a.n)[0].name;
   const k = 'user:' + me.toLowerCase(), old = (await get(k)) || { months: {} }, seen = new Set(gs.map(g => g.id));
-  old.months.import = gs.concat((old.months.import || []).filter(g => !seen.has(g.id))); old.name = me; await put(k, old); ls.set('user', me);
+  old.months.import = gs.concat((old.months.import || []).filter(g => !seen.has(g.id))); old.name = me; await put(k, old); ls.set('user', me); put('me', me);
   await setGames(me, Object.values(old.months).flat()); ready(); enqueue(list().slice(0, auto())); render(); scrollTo(0, 0); return null;
 }
 
@@ -319,7 +326,8 @@ const V = {
   },
   games() {
     const L = list().filter(g => (!S.find || (M(g).opp + ' ' + C.opening(g).fam).toLowerCase().includes(S.find.toLowerCase())) && (!S.res || cl(M(g).score) === S.res));
-    return `<h1>Partien</h1>${filters()}${anNote(list())}<div class="filters"><input id="q" type="search" placeholder="Gegner oder Eröffnung" aria-label="Suchen" value="${esc(S.find)}">${sel('s-res', 'Ergebnis', [['', 'Alle'], ['w', 'Siege'], ['l', 'Niederlagen'], ['d', 'Remis']], S.res)}</div><section class="card"><p class="mut small" style="margin:0">Farbe nach Accuracy:</p>${accKey}<div id="gl">${gameList(L)}</div></section>`;
+    const last = S.games[0], hid = last && !S.demo && S.cls && last.cls !== S.cls && last.end > now() - 172800;
+    return `<h1>Partien</h1>${filters()}${hid ? `<button class="wide" id="b-all">Neue ${esc(C.CLASSES[last.cls] || last.cls)}-Partie anzeigen</button>` : ''}${anNote(list())}<div class="filters"><input id="q" type="search" placeholder="Gegner oder Eröffnung" aria-label="Suchen" value="${esc(S.find)}">${sel('s-res', 'Ergebnis', [['', 'Alle'], ['w', 'Siege'], ['l', 'Niederlagen'], ['d', 'Remis']], S.res)}</div><section class="card"><p class="mut small" style="margin:0">Farbe nach Accuracy:</p>${accKey}<div id="gl">${gameList(L)}</div></section>`;
   },
   settings() {
     const u = S.demo ? S.typed || ls.get('user') || '' : S.me, t = new Date(), ms = [0, 1, 2, 3, 4, 5].map(i => new Date(t.getFullYear(), t.getMonth() - i, 1));
@@ -746,6 +754,7 @@ document.addEventListener('click', e => {
     'b-learn': () => startTrain('err', S.game), 'b-page': () => keep(() => S.page += 40), 'b-share': share, 'b-more': () => loadUser(S.me, (S.months || 6) * 3), 'b-paste': () => doImport([$('i-pgn').value]),
     'b-an': () => { const o = open4(list()); S.paused = false; enqueue(o.slice(0, want(o.length))); S.running || work(); keep(() => {}); },
     'b-stop': () => { S.q = []; S.total = S.done + (S.busy ? 1 : 0); S.paused = false; strip(); keep(() => {}); },
+    'b-all': () => keep(() => { S.cls = ''; }),
     'b-upd': async () => { if (!S.demo) await loadUser(S.me, S.months || 6); },
     'b-pause': () => { S.paused = !S.paused; if (!S.paused) { S.t0 = Date.now() - 1; S.total -= S.done; S.done = 0; work(); } strip(); },
     'b-tq': () => { const o = S.tr.only, gl = S.tr.goal; S.tr = null; if (gl) toGoal(); else if (o) open_(o, 0); else render(); }, 'b-tq2': () => { const o = S.tr.only, gl = S.tr.goal; S.tr = null; if (gl) toGoal(); else if (o) open_(o, 0); else render(); }, 'b-tn': () => { S.tr.n++; loadPz(); render(); }, 'b-th': () => keep(() => { S.tr.hint = 1; }),
@@ -783,7 +792,7 @@ document.addEventListener('submit', e => { e.preventDefault(); const v = $('i-us
 document.addEventListener('touchstart', () => {}, { passive: true }); /* damit iOS den gedrückten Zustand zeigt */
 decorate($('strip'));
 (async () => {
-  const u = ls.get('user'), old = u ? await get('user:' + u.toLowerCase()) : null;
+  const u = ls.get('user') || await get('me'), old = u ? await get('user:' + u.toLowerCase()) : null;
   if (old) { await setGames(old.name || u, Object.values(old.months).flat()); S.months = Math.max(6, Object.keys(old.months).filter(k => k !== 'import').length); }
   else { const gs = C.parseMany(DEMO.pgn); gs.forEach((g, i) => S.an.set(g.id, { raw: DEMO.raw[i], d: C.derive(g, DEMO.raw[i]) })); await setGames('Demo-Konto', gs, true); }
   ready(); render(); if (old) { enqueue(list().slice(0, auto())); pull(); }
