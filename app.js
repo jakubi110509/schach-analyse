@@ -494,8 +494,11 @@ function tabAnalysis(g, d) {
   }
   let o = { flip: S.flip, theme: theme() }; if (step) { if (step.done) o.hl = { [step.last[0]]: '#5f9d2f', [step.last[1]]: '#5f9d2f' }; else o = Viz.opts({ fen: step.fen, uci: step.uci, mine: step.mine, text: txt }, o); } else if (lm) { const col = c ? Art.COL[c] : '#fbb91f'; o.hl = { [lm.from]: col, [lm.to]: col }; if (c) o.badge = [lm.to, c]; if (vis) { const k = Viz.marks(vis.text, vis.fen, vis.uci); o.rings = k.rings; o.hl = Object.assign(k.hl, o.hl); o.arrows = [...(vis.arrows || []), ...k.arrows]; } }
   const w = d ? d.ww[i] : 50, strip_ = g.san.map((s, j) => `<button id="p${j + 1}" data-ply="${j + 1}" ${j + 1 === i ? 'aria-current="true"' : ''}>${esc(C.deSan(s))}${d ? Art.seal(d.cls[j]) : ''}</button>`).join('');
-  return `${talk(b, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${d ? evTxt(a, i, 0) : ''}</b></div>${boardSvg('bd', fen, o)}<div class="ctl"><button data-s="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${strip_}</div><button data-s="1" aria-label="Zug vor" ${i < RP.mv.length ? '' : 'disabled'}>›</button><button class="go" id="b-next">${i < RP.mv.length ? 'Weiter' : 'Fertig'}</button></div><div class="two"><button id="b-flip">Brett drehen</button><button id="b-key" ${d ? '' : 'disabled'}>Nächster Schlüsselmoment</button></div>`;
+  return `${talk(b, '', 'fix')}<div class="evh"><i style="width:${w}%"></i><hr><b class="mono">${d ? evTxt(a, i, 0) : ''}</b></div>${boardSvg('bd', fen, o)}<div class="ctl"><button data-s="-1" aria-label="Zug zurück" ${i ? '' : 'disabled'}>‹</button><div class="strip" id="mv">${strip_}</div><button data-s="1" aria-label="Zug vor" ${i < RP.mv.length ? '' : 'disabled'}>›</button><button class="go" id="b-next" ${i < RP.mv.length ? 'aria-label="Zum nächsten Schlüsselmoment"' : ''}>${i < RP.mv.length ? 'Weiter' : 'Fertig'}</button></div><div class="two"><button id="b-flip">Brett drehen</button><button id="b-key" ${d && keyAt(-1) ? '' : 'disabled'}>Voriger Schlüsselmoment</button></div>`;
 }
+/* Nächster (1) oder voriger (-1) Schlüsselmoment ab der aktuellen Stellung, null wenn es keinen gibt */
+const KEYS = ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'];
+function keyAt(s) { const c = D(S.game).cls; for (let p = S.ply + s; p > 0 && p <= c.length; p += s) if (KEYS.includes(c[p - 1])) return p; return null; }
 /* Drei Punkte als Liste: nur einer ist offen, mit einem Brett und dem Umschalter „Dein Zug / Besser“ */
 const threeCard = (g, d, m) => {
   const me = [m.w ? 'w' : 'b', 'me'], op = [m.w ? 'b' : 'w', 'op'], t = S.th && S.th.id === g.id ? S.th : S.th = { id: g.id, o: 0, b: 0 };
@@ -772,8 +775,8 @@ document.addEventListener('click', e => {
     'b-vu': () => keep(() => vBack(S.v)), 'b-vq': () => keep(() => { S.v = null; }),
     'b-vt': () => { const V = S.v, n = V.st[V.k]; if (n.p && !n.over) vPlay(V, n.p.split(' ')[0]); },
     'b-flip': () => keep(() => S.flip = !S.flip), 'b-best': () => keep(() => { S.best = !S.best; S.bk = 0; S.long = false; }), 'b-ln': () => keep(() => { const n = Why.line(D(S.game), S.an.get(S.game.id).raw, RP, S.ply - 1, M(S.game).w ? 'w' : 'b').length; S.bk = ((S.bk || 0) + 1) % n; }), 'b-long': () => keep(() => S.long = !S.long), 'b-all': () => keep(() => S.all = !S.all),
-    'b-next': () => S.ply < RP.mv.length ? goPly(S.ply + 1) : (S.tab = 'insights', render(), scrollTo(0, 0)),
-    'b-key': () => { const d = D(S.game), i = d.cls.findIndex((c, j) => j >= S.ply && ['brilliant', 'great', 'sneaky', 'mistake', 'miss', 'blunder'].includes(c)); goPly(i < 0 ? RP.mv.length : i + 1); },
+    'b-next': () => S.ply < RP.mv.length ? goPly(D(S.game) ? keyAt(1) ?? RP.mv.length : S.ply + 1) : (S.tab = 'insights', render(), scrollTo(0, 0)),
+    'b-key': () => { const k = keyAt(-1); if (k) goPly(k); },
     'b-back': () => { let y = S.y || 0; if (S.view === 'settings') [S.view, y] = S.back || ['home', 0]; else S.view = S.from; if (S.view === 'game' && !S.game) S.view = 'home'; render(); scrollTo(0, y); },
     'b-learn': () => startTrain('err', S.game), 'b-page': () => keep(() => S.page += 40), 'b-share': share, 'b-more': () => loadUser(S.me, (S.months || 6) * 3), 'b-paste': () => doImport([$('i-pgn').value]),
     'b-an': () => { const o = open4(list()); S.paused = false; enqueue(o.slice(0, want(o.length))); S.running || work(); keep(() => {}); },
