@@ -449,7 +449,7 @@ const REP = {
 
 /* ---------- Partieansicht ---------- */
 let RP = null;
-function open_(g, ply) { if (!g) return; S.run = S.v = null; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
+function open_(g, ply) { if (!g) return; halt(); S.v = null; if (S.view !== 'game') { S.from = S.view; S.y = scrollY; } S.game = g; S.ply = Math.min(ply || 0, g.san.length); S.tab = ply ? 'analysis' : 'report'; S.flip = !M(g).w; S.view = 'game'; S.long = S.best = S.all = false; RP = C.replay(g); render(); scrollTo(0, 0); if (!D(g)) enqueue([g], true); }
 const evStr = (e, sgn = 1) => Math.abs(e) > 90000 ? (e > 0 ? '' : '−') + 'M' + (100000 - Math.abs(e)) : (e > 0 && sgn ? '+' : e < 0 ? '−' : '') + dec(Math.abs(e) / 100, sgn ? 2 : 1);
 const evTxt = (a, i, sgn = 1) => RP.end === -100000 && i === RP.mv.length ? 'Matt' : evStr(a.raw.e[i] * (i % 2 ? -1 : 1), sgn);
 const waiting = () => `<section class="card"><h3 id="ga">Analyse startet …</h3><p class="mut">Stockfish prüft jeden Zug auf deinem Gerät. Du kannst die Partie unter „Analyse“ schon durchklicken.</p></section>`;
@@ -520,21 +520,25 @@ function tabInsights(g, d, m) {
 }
 /* „Weiter“: bis zum nächsten Schlüsselmoment, aber höchstens etwa drei Züge je Seite. Die Züge dazwischen werden auf dem Brett vorgespielt. */
 const hop = () => { const e = RP.mv.length, k = D(S.game) ? keyAt(1) ?? e : S.ply + 1; return k - S.ply <= 8 ? k : S.ply + 6; };
+/* Blase, Leiste und Balken springen sofort ans Ziel, danach ändert sich nur noch das Brett: So bleibt das Gleiten flüssig. */
+const STEP = 190;
 function playTo(to) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return goPly(to);
-  const R = S.run = { to }, g = S.game, ok = () => S.run === R && S.view === 'game' && S.tab === 'analysis' && S.game === g; S.best = S.long = false;
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches || !$('bd').animate) return goPly(to);
+  const from = S.ply, R = S.run = { to, at: from, top: [] }; S.best = S.long = false; S.ply = to; render(); R.on = true;
+  const bd = $('bd'), q = bd.getBoundingClientRect(), w = q.width / 8, x0 = q.left + scrollX, y0 = q.top + scrollY, cls = D(S.game) && D(S.game).cls;
+  const xy = k => { const f = k.charCodeAt(0) - 97, n = k[1] - 1; return `translate3d(${(S.flip ? 7 - f : f) * w}px,${(S.flip ? n : 7 - n) * w}px,0)`; };
   (function step() {
-    if (!ok()) { if (S.run === R) S.run = null; return; }
-    if (S.ply >= to) { S.run = null; return render(); }
-    S.ply++; render(); slide(RP.mv[S.ply - 1]); setTimeout(step, S.ply < to ? 420 : 280);
+    if (S.run !== R) return;
+    if (R.at >= to) { halt(); return render(); }
+    const m = RP.mv[R.at], col = cls ? Art.COL[cls[R.at]] : '#fbb91f', go = [[m.from, m.to, m.piece]], n = m.to[1]; if (/^O-O/.test(m.san)) go.push(/^O-O-O/.test(m.san) ? ['a' + n, 'd' + n, 'r'] : ['h' + n, 'f' + n, 'r']);
+    const top = go.map(([a, b, p]) => { const e = document.createElement('div'); e.className = 'fly'; e.style.cssText = `left:${x0}px;top:${y0}px;width:${w}px;height:${w}px;transform:${xy(b)}`; e.innerHTML = `<svg viewBox="0 0 45 45">${PIECES[m.color + p.toUpperCase()]}</svg>`; document.body.append(e); return [e, e.animate([{ transform: xy(a) }, { transform: xy(b) }], { duration: STEP, easing: 'cubic-bezier(.35,0,.35,1)' })]; });
+    bd.innerHTML = Art.board(RP.fens[R.at], { flip: S.flip, theme: theme(), hl: { [m.from]: col, [m.to]: col }, hide: go.map(x => x[0]) });
+    R.top.forEach(e => e.remove()); R.top = top.map(x => x[0]); R.at++; top[0][1].onfinish = step;
   })();
 }
-/* Lässt die gezogene Figur (bei der Rochade auch den Turm) auf ihr Feld gleiten */
-function slide(m) {
-  const xy = q => { const f = q.charCodeAt(0) - 97, n = q[1] - 1; return [(S.flip ? 7 - f : f) * 45, (S.flip ? n : 7 - n) * 45]; }, G = (a, b) => { const [x0, y0] = xy(a), [x, y] = xy(b), el = [...$('bd').children].find(n => n.getAttribute('transform') === `translate(${x} ${y})`); if (el && el.animate) el.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], { duration: 240, easing: 'ease-out' }); };
-  G(m.from, m.to); if (/^O-O/.test(m.san)) { const n = m.to[1], l = /^O-O-O/.test(m.san); G((l ? 'a' : 'h') + n, (l ? 'd' : 'f') + n); }
-}
-function goPly(i) { S.run = S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
+/* Beendet das Vorspielen beim zuletzt gezeigten Zug */
+function halt() { const R = S.run; if (!R) return; S.run = null; S.ply = R.at; R.top.forEach(e => e.remove()); }
+function goPly(i) { halt(); S.v = null; S.ply = C.clamp(i, 0, RP.mv.length); S.best = S.long = false; const same = S.tab === 'analysis'; S.tab = 'analysis'; render(); if (!same) scrollTo(0, 0); }
 
 /* ---------- Eigene Züge ausprobieren ----------
    S.v: st = Stellungen der Variante (fen, uci, san, color; e und p aus Sicht der Seite am Zug), k = gezeigte Stellung. Beide Seiten zieht der Nutzer, ein Pfeil zeigt immer den besten Zug (grün: eigener, rot: Gegner) */
@@ -760,6 +764,7 @@ function paint(el, html, key_) { const t = document.createElement(el.nodeName); 
 /* ---------- Steuerung ---------- */
 const NAV = [['home', 'Start', I.home], ['train', 'Training', I.train], ['coach', 'Coach', I.coach], ['games', 'Partien', I.games], ['brain', 'Denken', I.eye]], GNAV = [['report', 'Report', I.bars], ['analysis', 'Analyse', I.board], ['insights', 'Insights', I.bulb]];
 function render() {
+  if (S.run && S.run.on) return;
   drawn = Date.now();
   charts.length = 0; const g = S.view === 'game', tb = $('tabs'), tx = tb ? tb.scrollLeft : 0, kk = [S.view, g ? S.tab + S.game.id : '', S.view === 'coach' ? S.rep : '', S.tr ? 1 : 0, S.view === 'open' ? (S.op ? S.op.line.id + S.op.tab : 'list' + S.of.fam) : '', S.brain && !S.brain.over ? 1 : 0].join('|'); document.body.dataset.v = S.view;
   $('nav').className = g ? 'g' : ''; paint($('nav'), g ? GNAV.map(([k, t, ic]) => `<button data-gt="${k}" ${k === S.tab ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('') : NAV.map(([k, t, ic]) => `<button data-v="${k}" ${k === (S.view === 'open' ? 'train' : S.view) ? 'aria-current="page"' : ''}>${ic}${t}</button>`).join('')); const fresh = kk !== shown;
@@ -775,7 +780,7 @@ async function share() {
 const keep = fn => { fn(); render(); };
 document.addEventListener('click', e => {
   /* Ein Tippen beim Vorspielen hält an; nochmal „Weiter“ springt gleich ans Ziel */
-  if (S.run && e.target.closest('button,#bd')) { const to = S.run.to; S.run = null; if (e.target.closest('#b-next')) { buzz(); return goPly(to); } render(); }
+  if (S.run && e.target.closest('button,#bd')) { const to = S.run.to; halt(); if (e.target.closest('#b-next')) { buzz(); return goPly(to); } render(); }
   const sv = e.target.closest('#tb,#cb,#ob,#bd'); if (sv) { buzz(); return tapBoard(sv, e); }
   if (e.target.closest('#long')) return keep(() => S.long = false);
   const b = e.target.closest('button'); if (!b || b.disabled) return; buzz(); if (e.target.matches('.hp') && b.form) return b.form.requestSubmit(); const x = b.dataset, T = S.tc;
